@@ -1,0 +1,24 @@
+# MATLAB / Simulink build, cache & temp files
+slprj/
+**/slprj/
+sfprj/
+*_ert_rtw/
+*_grt_rtw/
+codegen/
+*.slxc
+*.autosave
+*.asv
+*.m~
+*.mex*
+*.log
+
+# Heavy RL intermediate artifacts (keep final compact models in models/*.mat)
+controllers/lorenzo_rl/checkpoints/
+controllers/lorenzo_rl/runs/
+*.tmp
+
+# OS / IDE clutter (keep .agents/ tracked)
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
