@@ -22,3 +22,13 @@ controllers/lorenzo_rl/runs/
 Thumbs.db
 desktop.ini
 .vscode/
+
+# LaTeX build outputs & temporary files
+report/*.pdf
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz

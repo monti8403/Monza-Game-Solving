@@ -1,0 +1,26 @@
+% =========================================================================
+\section{Phase 3: Nonlinear Control Alternatives and Design}
+% =========================================================================
+Because the assignment strictly excludes purely linear controllers (PID, linear LQR), two distinct nonlinear control architectures are designed in parallel on the shared interface defined in \texttt{INTERFACES.md}.
+
+\subsection{Analytical Model-Based Controller (Pietro)}
+The analytical controller (\texttt{controllers/pietro\_fcl/}) follows a two-level hierarchical architecture reading exclusively the official outputs via \texttt{shared/monza\_state\_estimator.m}:
+\begin{enumerate}
+    \item \textbf{High-Level Supervisor (FSM and Reference Planner):} operates on the estimator output sampled at $T_s = 0.033\ \text{s}$ (accounting for the one-sample landing debounce via \texttt{cand\_piso}/\texttt{cand\_count} and implementing a dedicated stabilization state on Track~7). For tracks $1$--$6$, it schedules reference trajectories $(x_{\text{ref}}, \dot{x}_{\text{ref}})$ with controlled exit speeds $v_{\text{exit}}$ to prevent overshooting the lower track on Difficulty levels $3$--$4$ (in particular the $1.94\ \text{cm}$ margin at the Track~6 $\to$ Track~7 transition), and commands a reception tilt $u_{\text{catch}}$ during free fall.
+    \item \textbf{Low-Level Law (CLF / Artstein Inversion + Discrete Quasi-SMC):} defining the tracking error $e = x - x_{\text{ref}}$ and sliding surface $s = \dot{e} + \lambda e$ ($\lambda > 0$), exact input inversion maps the desired virtual input $w$ to the physical disk angle:
+    \begin{equation}
+        w = -\frac{1}{g}\left(\ddot{x}_{\text{ref}} - \lambda \dot{e} + \frac{c_v}{M}\dot{x} - K_{\text{lin}} s - K_{\text{rob}}\operatorname{sat}\!\left(\frac{s}{\Phi}\right)\right),
+        \qquad
+        u = \arcsin\bigl(w_{\text{sat}}(x)\bigr) - \phi(x),
+        \label{eq:fcl_law}
+    \end{equation}
+    where state-dependent clamping $w_{\text{sat}}(x) = \min\bigl(\max(w,\, \sin(\phi(x) - u_{\max})),\, \sin(\phi(x) + u_{\max})\bigr)$ ensures exact consistency with $|u| \le u_{\max} = \pi/4$ without saturation mismatch. An explicit ablation flag $K_{\text{rob}}$ enables direct comparison between pure CLF/feedback linearization ($K_{\text{rob}} = 0$) and robust CLF + Quasi-SMC ($K_{\text{rob}} > 0$) under OOD perturbations.
+\end{enumerate}
+
+\subsection{Reinforcement Learning Controller (Lorenzo)}
+The data-driven controller (\texttt{controllers/lorenzo\_rl/}) formulates the full descent as a continuous-action Markov Decision Process (MDP) in MATLAB Reinforcement Learning Toolbox, wrapped around \texttt{shared/monza\_env\_step.m} with action repeat $10$ ($T_u = 0.33\ \text{s}$):
+\begin{itemize}
+    \item \textbf{Policy and Observation Space:} continuous actor-critic policy (SAC or TD3) receiving anti-cheating engineered features from \texttt{shared/monza\_state\_estimator.m} ($x$, $\dot{x}$, \texttt{piso}, \texttt{dist\_exit}, \texttt{in\_caduta}, $u_{k-1}$, and \texttt{dificultad}) to guarantee informational parity with the model-based FSM.
+    \item \textbf{Reward Shaping:} dense progress reward toward the active track exit, discrete bonuses for each successful track transition and Track~7 stabilization, crash penalty, and a quadratic smoothness penalty on $|u_k - u_{k-1}|$ to suppress actuator jitter.
+    \item \textbf{Curriculum Learning and Domain Randomization:} progressive training across $\text{Diff.\ } 1 \to 2 \to 3 \to 4$ followed by a multi-difficulty mixture, combined with mild domain randomization on $c_v$ and $V_0$ to improve zero-shot OOD generalization.
+\end{itemize}

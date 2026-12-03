@@ -1,0 +1,19 @@
+% =========================================================================
+\section{Phase 4: Implementation, Benchmarking Protocol, and Results}
+% =========================================================================
+
+\subsection{Common Benchmarking Protocol}
+As established in \texttt{INTERFACES.md}, both controllers (\texttt{pietro\_fcl} and \texttt{lorenzo\_rl}, together with the ablation $K_{\text{rob}} = 0$ vs.\ $K_{\text{rob}} > 0$) will be evaluated across all four difficulty levels ($\texttt{DIFICULTAD} \in \{1,2,3,4\}$) using six shared metrics:
+\begin{enumerate}
+    \item \textbf{Success Rate} and highest track reached per difficulty level.
+    \item \textbf{Total Completion Time} $T_{\text{tot}}$ ($\text{s}$, speed criterion).
+    \item \textbf{Control Effort and Smoothness:} $\max|u|$, $\operatorname{RMS}(u)$, and control jitter $\frac{1}{T_s}\sum_k |u_k - u_{k-1}|$.
+    \item \textbf{Sim-to-Sim Transfer Gap:} discrepancy between \texttt{shared/monza\_env\_step.m} (\texttt{simulink\_match}) and \texttt{official\_sim/Monza\_simulacion.slx} (accounting explicitly for the documented Track~6/7 and R2025b \texttt{solver.m} defects when interpreting Simulink stops).
+    \item \textbf{Zero-Shot OOD Robustness} (without retuning or retraining): parametric shifts $c_v \pm 30\%$ and $V_0 \pm 20\%$ on the fast simulator, plus Gaussian measurement noise on \texttt{Pose Referencial} and a $1$-sample ($33\ \text{ms}$) feedback delay on Simulink.
+    \item \textbf{Course Critical Checklist:} disturbance rejection, noise immunity, parameter sensitivity, absence of limit cycles, formal stability guarantees, and suitability for safety-critical systems.
+\end{enumerate}
+
+\subsection{Current Experimental Status and Baseline Verification}
+At the current milestone, Phases~1 and~2 and the shared simulation/estimation infrastructure have been completed and verified in MATLAB (\texttt{shared/run\_phase2\_identification.m} and \texttt{shared/validate\_sim.m}). In particular, Test~5 of \texttt{shared/validate\_sim.m} confirmed end-to-end closed-loop feasibility from Track~1 to Track~7 on Difficulty~1 using only official outputs through \texttt{shared/monza\_state\_estimator.m}, achieving \texttt{reason = 'goal'} in $T_{\text{tot}} = 7.76\ \text{s}$ with \texttt{fix\_piso67\_bugs = true}.
+
+Head-to-head comparative tables and closed-loop trajectories for the final analytical controller (\texttt{pietro\_fcl}) and RL agent (\texttt{lorenzo\_rl}) across Difficulty levels $1$--$4$ and OOD scenarios will be populated here once both controller branches are completed and benchmarked.

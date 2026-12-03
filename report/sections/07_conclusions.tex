@@ -1,0 +1,11 @@
+% =========================================================================
+\section{Conclusions}
+% =========================================================================
+The analytical modeling, experimental identification, and software validation milestones achieved thus far establish a rigorous foundation for nonlinear controller synthesis on the Monza benchmark:
+\begin{itemize}
+    \item The hybrid equations of motion have been derived from first principles via Euler--Lagrange mechanics and contrasted quantitatively against the simplified official Simulink plant, showing maximum horizontal trajectory discrepancies of $0.0727\ \text{m}$ ($\kappa = 1.0$) and $0.0358\ \text{m}$ ($\kappa = 1.5$).
+    \item Open-loop identification on \texttt{TFM\_SIMULACI\_N1.slx} recovered all internal dynamics to machine accuracy ($c_v/M = 3.185714\ \text{s}^{-1}$, $\text{RMSE} = 8.16\times 10^{-16}\ \text{m/s}^2$, $V_0 = 0.05000\ \text{m/s}$, ZOH $T_u = 0.330\ \text{s}$, and Coulomb stiction thresholds $[0.0095,\ 0.0225]\ \text{rad}$) while exposing four objective implementation defects in the official simulator.
+    \item The shared fast simulator (\texttt{shared/monza\_env\_step.m}) matches \texttt{TFM\_SIMULACI\_N1.slx} within $3.469\times 10^{-18}\ \text{m}$ at a $\approx 23\,022\times$ speedup ($13\,679\ \text{ctrl-steps/s}$), and the anti-cheating state estimator (\texttt{shared/monza\_state\_estimator.m}) maintains $96.6\%$ track-identification accuracy even under $\sigma = 2\ \text{mm}$ observation noise.
+\end{itemize}
+
+Final comparative conclusions contrasting the analytical CLF/Quasi-SMC controller against the Reinforcement Learning policy---including the formal safety-critical assessment required by the course checklist---will be finalized upon completion of the Phase~4 benchmark suite.

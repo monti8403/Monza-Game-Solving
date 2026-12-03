@@ -1,0 +1,156 @@
+% =========================================================================
+\section{Phase 1: Equations of Motion}
+% =========================================================================
+From a dynamical systems perspective, the Monza mechanism is a \textbf{hybrid dynamical system} that cycles through three distinct physical regimes:
+\begin{enumerate}
+    \item Constrained motion of the coin along a rotating parabolic track.
+    \item Unconstrained ballistic free fall after crossing the open end of the active track.
+    \item Inelastic impact and velocity reception onto the subsequent lower track.
+\end{enumerate}
+
+\subsection{Reference Frames and Track Geometry}
+Two Cartesian coordinate frames sharing the geometric center $O$ of the circular disk are defined:
+\begin{itemize}
+    \item \textbf{Inertial Frame} $\{O, X_o, Y_o\}$: fixed with respect to the laboratory, with $Y_o$ pointing vertically upward (opposite to gravity $\vec{g} = [0,\ -g]^T$, $g = 9.8\ \text{m/s}^2$).
+    \item \textbf{Body-Fixed (Reference) Frame} $\{O, X_r, Y_r\}$: rigidly attached to the rotating disk, in which all parabolic tracks remain stationary.
+\end{itemize}
+
+Following the sign convention of the official Simulink model (\texttt{TFM\_SIMULACI\_N1.slx}), the control input $u(t)$ denotes the disk rotation angle in radians, with $u > 0$ corresponding to a counterclockwise (CCW) rotation and $u < 0$ to a clockwise (CW) rotation. The coordinate mapping between reference coordinates $(x, y)$ and inertial coordinates $(x_o, y_o)$ is given by the planar rotation matrix $R(u) \in SO(2)$:
+\begin{equation}
+    \begin{bmatrix} x_o \\ y_o \end{bmatrix} = R(u) \begin{bmatrix} x \\ y \end{bmatrix}
+    = \begin{bmatrix} \cos u & -\sin u \\ \sin u & \cos u \end{bmatrix} \begin{bmatrix} x \\ y \end{bmatrix},
+    \qquad
+    \begin{bmatrix} x \\ y \end{bmatrix} = R(-u) \begin{bmatrix} x_o \\ y_o \end{bmatrix}
+    = \begin{bmatrix} \cos u & \sin u \\ -\sin u & \cos u \end{bmatrix} \begin{bmatrix} x_o \\ y_o \end{bmatrix}.
+    \label{eq:rotation}
+\end{equation}
+
+In the body-fixed frame, each active track ($i = 1, \dots, 7$) follows a downward-concave parabola:
+\begin{equation}
+    y_i(x) = -a x^2 + h_i, \qquad a = 0.54\ \text{m}^{-1},
+    \label{eq:parabola}
+\end{equation}
+whose local slope and tangent inclination angle with respect to $X_r$ are:
+\begin{equation}
+    y_i'(x) = \frac{dy_i}{dx} = -2ax = -1.08x, \qquad \phi(x) = \arctan(-2ax) = \arctan(-1.08x).
+    \label{eq:slope}
+\end{equation}
+
+The vertex at $x = 0$ is a geometric maximum of every track and therefore constitutes an unstable equilibrium when the disk is level ($u = 0$). From the official geometric data (\texttt{dificultad1..4.mat}, \texttt{MAIN}, and \texttt{shared/monza\_default\_params.m}), the outer disk radius is $R_{\text{ext}} = 0.2457\ \text{m}$, the usable inner radius is $R_{\text{int}} = 0.21143\ \text{m}$, and the seven active tracks are uniformly spaced vertically by $\Delta h = 0.0457\ \text{m}$:
+\begin{equation}
+    h_i \in \{+0.1143,\ +0.0686,\ +0.0229,\ -0.0229,\ -0.0686,\ -0.1143,\ -0.1600\}\ \text{m}, \quad i = 1,\dots,7.
+    \label{eq:heights}
+\end{equation}
+Across difficulty levels $1$ through $4$, the horizontal spans of tracks $1$--$6$ progressively extend across $x = 0$, narrowing the drop apertures and forcing the coin to traverse the unstable vertex $x = 0$ from Difficulty~2 onward. Track~7 retains a fixed target window $x \in [-0.12744,\ -0.02554]\ \text{m}$ across all difficulty levels.
+
+\subsection{Constrained Motion on a Parabolic Track (Euler--Lagrange Formulation)}
+The coin is modeled as a rigid body of mass $M$, radius $r$, and centroidal moment of inertia $I$ moving along the holonomic constraint $y_i(x) = -a x^2 + h_i$. Under the quasi-static assumption between Zero-Order Hold (ZOH) actuation updates ($\dot{u} = \ddot{u} = 0$ within each control interval), $x$ is chosen as the single generalized coordinate.
+
+\paragraph{Kinetic and potential energy.}
+The differential arc length and tangential speed along the track are:
+\begin{equation}
+    ds = \sqrt{1 + \bigl(y_i'(x)\bigr)^2}\,dx = \sqrt{1 + 4a^2 x^2}\,dx, \qquad v_s = \dot{s} = \dot{x}\sqrt{1 + 4a^2 x^2}.
+\end{equation}
+Assuming pure rolling ($\omega = v_s / r$), the total kinetic energy (translational plus rotational) is:
+\begin{equation}
+    T = \frac{1}{2} M v_s^2 + \frac{1}{2} I \left(\frac{v_s}{r}\right)^2
+      = \frac{1}{2} M \kappa (1 + 4a^2 x^2)\dot{x}^2, \qquad \kappa = 1 + \frac{I}{M r^2},
+\end{equation}
+where $\kappa = 3/2$ for a homogeneous solid disk ($I = \frac{1}{2}Mr^2$) and $\kappa = 1$ for the sliding point-mass limit (parameterized as \texttt{roll\_inertia\_factor} in \texttt{shared/monza\_default\_params.m}).
+
+From \eqref{eq:rotation}, the gravitational potential energy depends on the inertial vertical coordinate $y_o$:
+\begin{equation}
+    U_p(x, u) = M g y_o = M g \bigl(x \sin u + (-a x^2 + h_i)\cos u\bigr).
+\end{equation}
+
+\paragraph{Rayleigh dissipation and equation of motion.}
+Modeling tangential viscous friction through the Rayleigh dissipation function $\mathcal{D} = \frac{1}{2} c_v v_s^2 = \frac{1}{2} c_v (1 + 4a^2 x^2)\dot{x}^2$, the generalized dissipative force is:
+\begin{equation}
+    Q_x = -\frac{\partial \mathcal{D}}{\partial \dot{x}} = -c_v (1 + 4a^2 x^2)\dot{x}.
+\end{equation}
+Applying the Euler--Lagrange equation with Lagrangian $\mathcal{L} = T - U_p$:
+\begin{equation}
+    \frac{d}{dt}\left(\frac{\partial \mathcal{L}}{\partial \dot{x}}\right) - \frac{\partial \mathcal{L}}{\partial x} = Q_x,
+\end{equation}
+and evaluating each term:
+\begin{align}
+    \frac{\partial \mathcal{L}}{\partial \dot{x}} &= M \kappa (1 + 4a^2 x^2)\dot{x}, \\
+    \frac{d}{dt}\left(\frac{\partial \mathcal{L}}{\partial \dot{x}}\right) &= M \kappa (1 + 4a^2 x^2)\ddot{x} + 8a^2 M \kappa x \dot{x}^2, \\
+    \frac{\partial \mathcal{L}}{\partial x} &= 4a^2 M \kappa x \dot{x}^2 - M g (\sin u - 2ax \cos u),
+\end{align}
+yields:
+\begin{equation}
+    M \kappa (1 + 4a^2 x^2)\ddot{x} + 4a^2 M \kappa x \dot{x}^2 + M g (\sin u - 2ax \cos u) = -c_v (1 + 4a^2 x^2)\dot{x}.
+\end{equation}
+Using $\tan\phi(x) = -2ax$, so that $\sin\phi = \frac{-2ax}{\sqrt{1+4a^2 x^2}}$ and $\cos\phi = \frac{1}{\sqrt{1+4a^2 x^2}}$, we obtain the trigonometric identity:
+\begin{equation}
+    \sin u - 2ax \cos u = \sqrt{1 + 4a^2 x^2}\,\sin\bigl(\phi(x) + u\bigr).
+\end{equation}
+Dividing through by $M \kappa (1 + 4a^2 x^2)$---noting that the metric factor $(1 + 4a^2 x^2)$ cancels identically in the viscous term---produces the \textbf{exact Euler--Lagrange track dynamics} implemented in \texttt{track\_el\_accel} (\texttt{physics\_exact} mode of \texttt{shared/monza\_env\_step.m}):
+\begin{equation}
+    \boxed{
+        \ddot{x} = -\frac{g}{\kappa \sqrt{1 + 4a^2 x^2}}\sin\bigl(\phi(x) + u\bigr)
+                   - \frac{4a^2 x}{1 + 4a^2 x^2}\dot{x}^2
+                   - \frac{c_v}{M \kappa}\dot{x}.
+    }
+    \label{eq:el_exact}
+\end{equation}
+
+\paragraph{Reduction to the simplified official simulator model.}
+Across the entire active track domain ($|x| \le 0.21142\ \text{m}$), $4a^2 x^2 \le 0.0521$ and $\sqrt{1 + 4a^2 x^2} \in [1,\ 1.0257]$ (a maximum metric deviation of $2.6\%$). Neglecting arc-length curvature, the quadratic Christoffel term in $\dot{x}^2$, non-inertial disk-rate terms ($\dot{u}, \ddot{u}$), and rotational inertia ($\kappa = 1$) reduces \eqref{eq:el_exact} to the simplified equation implemented in \texttt{TFM\_SIMULACI\_N1.slx} (\texttt{Switch Case Action Subsystem1 / MATLAB Function4}):
+\begin{equation}
+    \ddot{x} = -g \sin\bigl(\arctan(-1.08x) + u\bigr) - \frac{c_v}{M}\dot{x}, \qquad \dot{y} = -1.08\,x\,\dot{x}.
+    \label{eq:sim_simplified}
+\end{equation}
+
+\subsection{Ballistic Free Fall Toward the Lower Track}
+When the coin crosses the open end of track $i$ ($x > x_{\text{right},i}$ on odd tracks $i \in \{1,3,5\}$; $x < x_{\text{left},i}$ on even tracks $i \in \{2,4,6\}$), the unilateral constraint is lost and free ballistic motion begins. Given release state $(x_d, y_d)$ and velocity $(\dot{x}_d, \dot{y}_d = -2a x_d \dot{x}_d)$ at $t = t_d$ with constant $u = u_d$, the initial inertial conditions are:
+\begin{equation}
+    \begin{bmatrix} x_{o0} \\ y_{o0} \end{bmatrix} = R(u_d) \begin{bmatrix} x_d \\ y_d \end{bmatrix},
+    \qquad
+    \begin{bmatrix} v_{xo0} \\ v_{yo0} \end{bmatrix} = R(u_d) \begin{bmatrix} \dot{x}_d \\ \dot{y}_d \end{bmatrix}.
+\end{equation}
+For $\tau = t - t_d \ge 0$, the inertial ballistic trajectory is:
+\begin{equation}
+    x_o(\tau) = x_{o0} + v_{xo0}\,\tau, \qquad y_o(\tau) = y_{o0} + v_{yo0}\,\tau - \frac{1}{2}g\tau^2,
+    \label{eq:ballistic_t}
+\end{equation}
+or equivalently in Cartesian form (for $v_{xo0} \neq 0$):
+\begin{equation}
+    y_o(x_o) = (x_o - x_{o0})\tan\theta_0 - \frac{g (x_o - x_{o0})^2}{2 v_0^2 \cos^2\theta_0} + y_{o0},
+    \label{eq:ballistic_x}
+\end{equation}
+with $v_0 = \sqrt{v_{xo0}^2 + v_{yo0}^2}$ and $\theta_0 = \operatorname{atan2}(v_{yo0}, v_{xo0})$.
+
+Impact with the receiving track $i+1$ occurs when the inverse-rotated trajectory $R(-u)[x_o(\tau),\, y_o(\tau)]^T$ satisfies the receiving parabola:
+\begin{equation}
+    -x_o(\tau)\sin u + y_o(\tau)\cos u = -a \bigl(x_o(\tau)\cos u + y_o(\tau)\sin u\bigr)^2 + h_{i+1}.
+    \label{eq:intersection}
+\end{equation}
+Equation \eqref{eq:intersection} is a quartic polynomial whose first real forward root determines the impact point $(x_{\text{imp}}, y_{\text{imp}})$. In \texttt{shared/monza\_env\_step.m} (\texttt{solve\_impact\_fast}), this quartic is solved numerically via \texttt{roots()}, avoiding the symbolic \texttt{syms/solve} bottleneck of \texttt{official\_sim/solver.m}.
+
+\subsection{Inelastic Impact and Reception on the Lower Track}
+At the impact instant $\tau = \tau_{\text{imp}}$, the pre-impact inertial and reference velocities are:
+\begin{equation}
+    \vec{v}_o^- = \begin{bmatrix} v_{xo0} \\ v_{yo0} - g\tau_{\text{imp}} \end{bmatrix},
+    \qquad
+    \vec{v}_r^- = R(-u)\,\vec{v}_o^- = \begin{bmatrix} v_{xr}^- \\ v_{yr}^- \end{bmatrix}.
+\end{equation}
+With local receiving tangent angle $\phi_{\text{imp}} = \arctan(-2a x_{\text{imp}})$ and unit tangent vector $\hat{t} = [\cos\phi_{\text{imp}},\, \sin\phi_{\text{imp}}]^T$, an inelastic impact ($e = 0$) annihilates the normal velocity component and projects the tangential component onto the $X_r$ axis:
+\begin{equation}
+    \boxed{
+        \dot{x}^+ = \eta \bigl(v_{xr}^- \cos\phi_{\text{imp}} + v_{yr}^- \sin\phi_{\text{imp}}\bigr)\cos\phi_{\text{imp}}
+        = \eta\,\frac{v_{xo}^-( \cos u - y'_{\text{imp}}\sin u) + v_{yo}^-(\sin u + y'_{\text{imp}}\cos u)}{1 + (y'_{\text{imp}})^2},
+    }
+    \label{eq:reception}
+\end{equation}
+where $y'_{\text{imp}} = -2a x_{\text{imp}}$ and $\eta = 1$ in \texttt{physics\_exact} (no impulsive tangential friction). By contrast, \texttt{simulink\_match} replicates the official Simulink heuristic $\dot{x}^+ = \pm \|\vec{v}_r^-\|\cos(\mp\theta_{\text{fall}} \pm u)$.
+
+\subsection{Audit of Anomalies in the Official Simulator}
+Direct inspection of \texttt{official\_sim/TFM\_SIMULACI\_N1.slx} and \texttt{official\_sim/solver.m} revealed four concrete implementation defects that must be documented and accounted for during simulation and benchmarking:
+\begin{enumerate}
+    \item \textbf{Missing parentheses in rotated parabola (\texttt{solver.m}):} the factor $b = \sin u$ multiplies only the linear term $(x_c - d)\tan\theta_0$ rather than the entire vertical coordinate $y_c(x_c)$.
+    \item \textbf{Sign error on Track 6 $\to$ Track 7 (\texttt{solver.m}, \texttt{case 6}):} the receiving track height is coded as $+0.16\ \text{m}$ instead of $h_7 = -0.16\ \text{m}$, placing a phantom parabola above Track~1 and yielding complex conjugate roots whose spurious real parts are taken via \texttt{real(double(solve(...)))}.
+    \item \textbf{Inverted stop inequality on Track 7 (\texttt{MAIN}, \texttt{case 7}):} the termination check is written as \texttt{xo >= x7i || xo < x7d}. Since $x_{7i} = -0.12744 < x_{7d} = -0.02554$ for all $|u| \le \pi/4$, the condition evaluates to \texttt{true} on all of $\mathbb{R}$, halting Simulink unconditionally at the first sample on Track~7.
+    \item \textbf{Version-dependent root ordering in MATLAB R2025b (\texttt{solver.m}):} fixed indices \texttt{pto\_choque(3,1)} (odd tracks) and \texttt{pto\_choque(2,1)} (even tracks) assume algebraic ascending root order, whereas \texttt{solve()} in MATLAB R2025b orders roots by ascending magnitude $|x_c|$, returning backward roots (e.g., $-0.2145\ \text{m}$ instead of $+0.0867\ \text{m}$ on Track 1 $\to$ 2) and causing premature mid-air impact triggers after $2$ samples ($66\ \text{ms}$).
+\end{enumerate}

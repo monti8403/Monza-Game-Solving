@@ -1,0 +1,14 @@
+% =========================================================================
+\section{Introduction and System Description}
+% =========================================================================
+This work addresses the dynamical modeling, experimental system identification, and nonlinear control design required to complete the mechanical \textit{Monza} game across all four difficulty levels. The plant consists of a vertical circular disk that rotates about its central axis by a commanded angle $u(t)$ (in radians) and contains a sequence of seven active parabolic tracks along which a coin descends under gravity from the upper release point (\textit{Start}) to the lower target window (\textit{Goal}).
+
+The project is organized into four methodological phases:
+\begin{enumerate}
+    \item \textbf{Phase 1 -- Analytical Modeling:} derivation of the hybrid equations of motion (constrained rolling/sliding on parabolic tracks, ballistic free fall, and inelastic reception) and critical audit of the official simulator equations.
+    \item \textbf{Phase 2 -- Experimental Identification and Fast Simulator:} open-loop identification of the official Simulink plant (\texttt{TFM\_SIMULACI\_N1.slx}), construction of a validated high-speed MATLAB simulator (\texttt{shared/monza\_env\_step.m}), and development of an anti-cheating state estimator (\texttt{shared/monza\_state\_estimator.m}) relying exclusively on official plant outputs.
+    \item \textbf{Phase 3 -- Nonlinear Analysis and Control Design:} nonlinear dynamical characterization (phase plane, local stability, limit-cycle analysis, and describing function) followed by the independent synthesis of two nonlinear controllers: an analytical model-based controller combining Control Lyapunov Functions (CLF / Artstein's theorem), discrete Quasi-Sliding Mode Control (Quasi-SMC), and a Finite State Machine (FSM) supervisor (Pietro); and a continuous-action Reinforcement Learning (RL) agent trained via SAC/TD3 with curriculum learning and domain randomization (Lorenzo).
+    \item \textbf{Phase 4 -- Validation, Benchmarking, and Critical Assessment:} unified comparative evaluation across difficulty levels $1$--$4$ under nominal and out-of-distribution (OOD) perturbations, sim-to-sim transfer analysis, and critical evaluation against safety-critical control criteria.
+\end{enumerate}
+
+To guarantee a strictly fair comparison between both control paradigms, all controllers adhere to an anti-cheating interface: only the official plant outputs---Inertial Pose $[x_o, y_o]$, Reference Pose $[x, y]$, Reference Velocity $[\dot{x}, \dot{y}]$, and the discrete difficulty level $\texttt{DIFICULTAD} \in \{1,2,3,4\}$---are accessible in feedback, whereas internal Simulink \texttt{DataStore} states (\texttt{piso}, \texttt{cont}, \texttt{x\_choque}) are never read.

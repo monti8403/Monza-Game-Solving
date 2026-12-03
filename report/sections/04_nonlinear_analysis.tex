@@ -1,0 +1,37 @@
+% =========================================================================
+\section{Nonlinear Dynamical Analysis}
+% =========================================================================
+Before synthesizing the closed-loop controllers, the continuous-time track dynamics \eqref{eq:sim_simplified} (and their exact counterpart \eqref{eq:el_exact}) are analyzed in state-space form with $z_1 = x$ and $z_2 = \dot{x}$:
+\begin{equation}
+    \dot{z}_1 = z_2, \qquad \dot{z}_2 = -g \sin\bigl(\arctan(-2a z_1) + u\bigr) - \frac{c_v}{M} z_2.
+    \label{eq:state_space}
+\end{equation}
+
+\subsection{Classification of Nonlinearities}
+The Monza plant exhibits both smooth and hard (discontinuous) nonlinearities:
+\begin{itemize}
+    \item \textbf{Smooth geometric and actuation nonlinearities:} the non-affine trigonometric coupling $-\sin(\arctan(-2a x) + u)$, the curvature metric $\sqrt{1 + 4a^2 x^2}$, and the quadratic centrifugal term $-\frac{4a^2 x}{1+4a^2 x^2}\dot{x}^2$ in \eqref{eq:el_exact}.
+    \item \textbf{Hard/discontinuous nonlinearities:} Coulomb static friction dead-zone ($\texttt{cont} = 2$ with hysteresis thresholds $0.01$ and $0.02\ \text{rad}$), actuator saturation $|u| \le u_{\max} = \pi/4$, hybrid state resets at track release and inelastic impact, and discrete Zero-Order Hold sampling at $T_u = 0.33\ \text{s}$.
+\end{itemize}
+
+\subsection{Equilibria, Linearization, and Hartman--Grobman Characterization}
+For a constant horizontal disk ($u = 0$), setting $\dot{z}_1 = \dot{z}_2 = 0$ in \eqref{eq:state_space} yields the unique equilibrium at the parabola vertex $z^* = (0, 0)^T$. The Jacobian matrix evaluated at $z^*$ is:
+\begin{equation}
+    A = \left.\frac{\partial f}{\partial z}\right|_{z^* = 0,\, u=0}
+      = \begin{bmatrix} 0 & 1 \\ 2 a g & -c_v / M \end{bmatrix},
+    \qquad \det(A) = -2 a g < 0.
+\end{equation}
+Because $\det(A) < 0$, the eigenvalues $\lambda_{1,2} = \frac{1}{2}\bigl(-(c_v/M) \pm \sqrt{(c_v/M)^2 + 8ag}\bigr)$ are strictly real with opposite signs ($\lambda_1 > 0 > \lambda_2$). The origin is therefore a \textbf{hyperbolic saddle point}; by the \textbf{Hartman--Grobman theorem}, the local phase portrait of the nonlinear system in a neighborhood of $(0, 0)$ is topologically conjugate to that of the linearized saddle, exhibiting stable and unstable separatrices that govern whether the coin crosses the vertex $x = 0$ on Difficulty levels $2$--$4$.
+
+\subsection{Absence of Open-Loop Limit Cycles (Bendixson--Dulac Criterion)}
+Evaluating the divergence of the planar vector field $f(z_1, z_2)$ in \eqref{eq:state_space} for any constant input $u$:
+\begin{equation}
+    \nabla \cdot f(z_1, z_2) = \frac{\partial \dot{z}_1}{\partial z_1} + \frac{\partial \dot{z}_2}{\partial z_2} = -\frac{c_v}{M} < 0, \qquad \forall (z_1, z_2) \in \mathbb{R}^2.
+\end{equation}
+Since $\nabla \cdot f$ is strictly negative and does not change sign on the simply connected domain $\mathbb{R}^2$, the \textbf{Bendixson--Dulac theorem} proves that no periodic orbits (limit cycles) can exist in open loop on any single track.
+
+\subsection{Input Inversion Domain and Describing Function Motivation}
+Across all seven active tracks ($|x| \le 0.21142\ \text{m}$), the track slope satisfies $|\phi(x)| \le \arctan(1.08 \times 0.21142) = 0.2245\ \text{rad}$ ($12.86^\circ$). Under the shared actuator bound $|u| \le u_{\max} = \pi/4 = 0.7854\ \text{rad}$, the total inclination satisfies $|\phi(x) + u| \le 1.0099\ \text{rad} < \pi/2$, so the control gain $\cos(\phi(x)+u) \ge 0.5320 > 0$ never loses rank and exact input inversion $w = \sin(\phi(x) + u)$ remains globally well-posed on every track, guaranteeing a minimum symmetric authority $|w| \le \sin(u_{\max} - \phi_{\max}) = 0.5320$ ($|\ddot{x}_{\text{grav}}| \ge 5.21\ \text{m/s}^2$).
+
+Finally, in closed loop under a $T_u = 0.33\ \text{s}$ ZOH, a discontinuous sliding-mode relay $M_{\text{rob}}\operatorname{sign}(s)$ possesses the describing function $N(A) = \frac{4 M_{\text{rob}}}{\pi A} \to \infty$ as $A \to 0$. Combined with the phase lag introduced by the $3.03\ \text{Hz}$ ZOH, the $-1/N(A)$ locus inevitably intersects the Nyquist curve of the discretized plant, inducing high-amplitude chattering limit cycles. Replacing $\operatorname{sign}(s)$ with a continuous boundary-layer saturation $\operatorname{sat}(s/\Phi)$ (or $\tanh(s/\Phi)$) bounds the effective high-frequency gain and eliminates chattering.
+% Note: Phase-portrait and describing-function figures will be generated and added upon completion of Phase 3 scripts.

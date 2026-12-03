@@ -1,0 +1,53 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Packages ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{geometry}
+\geometry{margin=2.5cm}
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    urlcolor=blue!60!black,
+    citecolor=blue!60!black
+}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+
+% --- Document Metadata ---
+\title{
+    \vspace{-1cm}
+    \large Universidad Polit\'ecnica de Madrid \\
+    \normalsize Master's Degree in Automation and Robotics -- Nonlinear Systems \\[0.6cm]
+    \rule{\linewidth}{0.5mm} \\[0.4cm]
+    {\LARGE \textbf{Modeling, Identification, and Nonlinear Control of the Monza System}} \\[0.2cm]
+    \large Comparative Study between Analytical Model-Based Control (CLF / Discrete Quasi-SMC) and Reinforcement Learning \\
+    \rule{\linewidth}{0.5mm}
+}
+\author{Pietro \quad \& \quad Lorenzo}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+\tableofcontents
+\newpage
+
+% --- Modular Sections ---
+\input{sections/01_introduction}
+\input{sections/02_phase1_equations}
+\input{sections/03_phase2_identification_sim}
+\input{sections/04_nonlinear_analysis}
+\input{sections/05_phase3_control_design}
+\input{sections/06_phase4_results}
+\input{sections/07_conclusions}
+
+\end{document}
