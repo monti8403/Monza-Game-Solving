@@ -31,8 +31,14 @@ function res = evaluate_monza_rl(diffs_to_test)
     for idx = 1:numel(diffs_to_test)
         dif = diffs_to_test(idx);
         params = monza_default_params(dif, 'simulink_match');
-        params.u_max    = cfg.u_max;
-        params.max_time = cfg.env.max_time;
+        params.u_max = cfg.u_max;
+        if isfield(cfg.env, 'eval_max_time')
+            params.max_time = cfg.env.eval_max_time;
+            eval_steps      = cfg.env.eval_max_steps;
+        else
+            params.max_time = 20.0;
+            eval_steps      = 61;
+        end
 
         [st, obs_raw] = monza_reset(params);
         est = monza_state_estimator(obs_raw.pose_ref, obs_raw.vel_ref, dif, []);
@@ -43,7 +49,7 @@ function res = evaluate_monza_rl(diffs_to_test)
         x_sub  = [];
         p_sub  = [];
 
-        for k = 1:cfg.env.max_steps
+        for k = 1:eval_steps
             u_k = monza_rl_controller(obs_raw.pose_ref, obs_raw.vel_ref, dif, est, u_prev, weights);
             u_hist(end+1) = u_k; %#ok<AGROW>
 
@@ -130,8 +136,8 @@ function res = evaluate_monza_rl(diffs_to_test)
         plot(1:numel(ep_all), ep_all, 'Color', [0.7 0.8 0.95]); hold on;
         plot(1:numel(avg_all), avg_all, 'b-', 'LineWidth', 1.8);
         grid on; xlabel('Episodio'); ylabel('Reward');
-        title('Curva di Apprendimento SAC (EpisodeReward & Media mobile 25 ep)');
-        legend('EpisodeReward', 'AverageReward (25)', 'Location', 'southeast');
+        title('Curva di Apprendimento SAC (EpisodeReward & Media mobile)');
+        legend('EpisodeReward', 'AverageReward', 'Location', 'southeast');
     end
 
     if numel(diffs_to_test) == 1 && diffs_to_test(1) == 1

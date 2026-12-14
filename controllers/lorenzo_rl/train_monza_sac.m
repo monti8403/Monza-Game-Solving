@@ -1,9 +1,10 @@
-function summary = train_monza_sac(max_stage, resume_ckpt)
+function summary = train_monza_sac(max_stage, resume_ckpt, repeat_stage)
 % TRAIN_MONZA_SAC Addestra l'agente SAC su Monza con Curriculum Learning (Stadi 1->4).
 %
-%   summary = train_monza_sac()                % Pilot su Stadio 1 (Diff. 1)
-%   summary = train_monza_sac(4)               % Curriculum completo Stadi 1 -> 4
-%   summary = train_monza_sac(4, ckpt_path)    % Riprende da un checkpoint salvato
+%   summary = train_monza_sac()                       % Pilot su Stadio 1 (Diff. 1)
+%   summary = train_monza_sac(4)                      % Curriculum completo Stadi 1 -> 4
+%   summary = train_monza_sac(4, ckpt_path)           % Riprende dallo stadio successivo
+%   summary = train_monza_sac(3, ckpt_path, true)     % Rifinisce lo STESSO stadio del ckpt
 %
 % Salva:
 %   - Checkpoint completi in controllers/lorenzo_rl/checkpoints/ (gitignored)
@@ -15,6 +16,9 @@ function summary = train_monza_sac(max_stage, resume_ckpt)
     end
     if nargin < 2
         resume_ckpt = '';
+    end
+    if nargin < 3 || isempty(repeat_stage)
+        repeat_stage = false;
     end
 
     this_dir = fileparts(mfilename('fullpath'));
@@ -40,19 +44,36 @@ function summary = train_monza_sac(max_stage, resume_ckpt)
         fprintf('Ripristino agente da checkpoint: %s\n', resume_ckpt);
         loaded = load(resume_ckpt, 'agent', 'stage_idx');
         agent = loaded.agent;
-        agent.AgentOptions.LearningFrequency = cfg.sac.learning_frequency;
-        start_stage = min(max_stage, loaded.stage_idx + 1);
+        agent.AgentOptions.LearningFrequency     = cfg.sac.learning_frequency;
+        agent.AgentOptions.PolicyUpdateFrequency = cfg.sac.policy_update_freq;
+        if repeat_stage
+            start_stage = loaded.stage_idx;
+        else
+            start_stage = min(max_stage, loaded.stage_idx + 1);
+        end
     else
         agent = build_sac_agent(obsInfo, actInfo, cfg);
         start_stage = 1;
     end
 
-    % Riduci spam console del training
-    history = struct('stage', {}, 'episode_reward', {}, 'average_reward', {}, 'elapsed_s', {});
+    % Preserva lo storico degli stadi precedenti in caso di resume
+    hist_path = fullfile(res_dir, 'train_history.mat');
+    if ~isempty(resume_ckpt) && exist(hist_path, 'file')
+        prev_h = load(hist_path, 'history');
+        if repeat_stage
+            keep_mask = [prev_h.history.stage] <= start_stage;
+        else
+            keep_mask = [prev_h.history.stage] < start_stage;
+        end
+        history = prev_h.history(keep_mask);
+    else
+        history = struct('stage', {}, 'episode_reward', {}, 'average_reward', {}, 'elapsed_s', {});
+    end
 
     fprintf('==============================================================\n');
-    fprintf(' TRAINING SAC MONZA (Stadi %d -> %d, reti [%d %d], CPU)\n', ...
-        start_stage, max_stage, cfg.sac.hidden_units(1), cfg.sac.hidden_units(2));
+    fprintf(' TRAINING SAC MONZA (Stadi %d -> %d, reti [%d %d], LF=%d, PF=%d, max_steps=%d, CPU)\n', ...
+        start_stage, max_stage, cfg.sac.hidden_units(1), cfg.sac.hidden_units(2), ...
+        cfg.sac.learning_frequency, cfg.sac.policy_update_freq, cfg.env.max_steps);
     fprintf('==============================================================\n\n');
 
     for k = start_stage:max_stage
@@ -60,17 +81,33 @@ function summary = train_monza_sac(max_stage, resume_ckpt)
         env.StageIdx = k;
         env.EvalMode = false;
 
-        fprintf('>>> [%s] diffs=%s, probs=%s, DR=%d, max_ep=%d, stop_avg=%.1f\n', ...
+        % Fine-tuning morbido su Stadio 4: LR ridotto e pre-riempimento buffer
+        % (al reload da .mat il Replay Buffer parte vuoto: warm-start da 1000 step
+        % raccoglie ~60-70 episodi con la policy corrente prima del primo gradiente).
+        if k == 4
+            lr_stage = cfg.sac.lr_finetune;
+            ws_stage = cfg.sac.warm_start_finetune;
+        else
+            lr_stage = cfg.sac.lr_actor;
+            ws_stage = cfg.sac.warm_start_steps;
+        end
+        agent.AgentOptions.ActorOptimizerOptions.LearnRate     = lr_stage;
+        agent.AgentOptions.CriticOptimizerOptions(1).LearnRate = lr_stage;
+        agent.AgentOptions.CriticOptimizerOptions(2).LearnRate = lr_stage;
+        agent.AgentOptions.EntropyWeightOptions.LearnRate      = lr_stage;
+        agent.AgentOptions.NumWarmStartSteps                   = ws_stage;
+
+        fprintf('>>> [%s] diffs=%s, probs=%s, DR=%d, max_ep=%d, stop_avg=%.1f (win=%d, lr=%.1e, ws=%d)\n', ...
             stage.name, mat2str(stage.diffs), mat2str(stage.probs), ...
-            stage.use_dr, stage.max_episodes, stage.stop_avg_reward);
+            stage.use_dr, stage.max_episodes, stage.stop_avg_reward, cfg.sac.avg_window, lr_stage, ws_stage);
 
         trainOpts = rlTrainingOptions( ...
             'MaxEpisodes', stage.max_episodes, ...
             'MaxStepsPerEpisode', cfg.env.max_steps, ...
-            'ScoreAveragingWindowLength', 25, ...
+            'ScoreAveragingWindowLength', cfg.sac.avg_window, ...
             'StopTrainingCriteria', 'AverageReward', ...
             'StopTrainingValue', stage.stop_avg_reward, ...
-            'Verbose', false, ...
+            'Verbose', true, ...
             'Plots', 'none');
 
         t0 = tic;
@@ -92,12 +129,13 @@ function summary = train_monza_sac(max_stage, resume_ckpt)
         ckpt_path = fullfile(ckpt_dir, sprintf('sac_stage%d.mat', k));
         save(ckpt_path, 'agent', 'cfg', 'stage_idx', 'stats');
 
-        % Aggiorna pesi leggeri esportati ad ogni stadio
+        % Aggiorna pesi leggeri esportati, storico e valutazione deterministica su 1:k
         weights = export_and_verify_actor(agent, cfg);
         save(fullfile(models_dir, 'monza_sac_weights.mat'), 'weights');
+        save(fullfile(ckpt_dir, sprintf('weights_stage%d.mat', k)), 'weights');
+        save(hist_path, 'history', 'cfg');
+        evaluate_monza_rl(1:k);
     end
-
-    save(fullfile(res_dir, 'train_history.mat'), 'history', 'cfg');
 
     summary.max_stage = max_stage;
     summary.history   = history;
@@ -147,6 +185,7 @@ function agent = build_sac_agent(obsInfo, actInfo, cfg)
         'MiniBatchSize', cfg.sac.mini_batch_size, ...
         'NumWarmStartSteps', cfg.sac.warm_start_steps, ...
         'LearningFrequency', cfg.sac.learning_frequency, ...
+        'PolicyUpdateFrequency', cfg.sac.policy_update_freq, ...
         'TargetSmoothFactor', cfg.sac.target_smooth, ...
         'ResetExperienceBufferBeforeTraining', false);
 

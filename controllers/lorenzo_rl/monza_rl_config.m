@@ -45,18 +45,27 @@ function cfg = monza_rl_config()
     cfg.sac.lr_actor            = 3e-4;
     cfg.sac.lr_critic           = 3e-4;
     cfg.sac.lr_entropy          = 3e-4;
+    cfg.sac.lr_finetune         = 1e-4;   % LR ridotto per fine-tuning Stadio 4 (stabilita' off-policy)
     cfg.sac.buffer_length       = 100000;
     cfg.sac.mini_batch_size     = 128;
     cfg.sac.target_smooth       = 5e-3;
     cfg.sac.warm_start_steps    = 300;
-    cfg.sac.learning_frequency  = 1;      % Aggiornamento per-step (standard SAC, no -1)
+    cfg.sac.warm_start_finetune = 1000;   % Pre-riempimento buffer con policy corrente al resume Stadio 4
+    cfg.sac.learning_frequency  = 1;      % Aggiornamento Critic a ogni step (max qualita')
+    cfg.sac.policy_update_freq  = 2;      % Delayed Policy Update (Fujimoto et al., 2018): piu' stabile e ~30% piu' veloce
     cfg.sac.init_entropy_weight = 0.2;    % Temperatura iniziale bilanciata
     cfg.sac.target_entropy      = -1.0;   % -dim(A) standard
     cfg.sac.sample_time         = 0.33;   % ZOH Ts*10 = 0.33 s
+    cfg.sac.avg_window          = 50;     % Finestra media mobile per stop serio (evita stop su strisce brevi)
 
     % --- Orizzonte episodio ---
-    cfg.env.max_time            = 20.0;
-    cfg.env.max_steps           = 61;     % 61 * 0.33 = 20.13 s
+    % In training 36 step (11.88 s = 36*0.33 s): >2x durata di un goal (4-7 s),
+    % taglia gli step inutili sugli stalli e fa scattare r_timeout=-40 prima.
+    % In valutazione deterministica / Fase 4 restano 20 s (61 step).
+    cfg.env.max_steps           = 36;
+    cfg.env.max_time            = cfg.env.max_steps * cfg.sac.sample_time; % 11.88 s esatti -> attiva timeout
+    cfg.env.eval_max_steps      = 61;
+    cfg.env.eval_max_time       = 20.0;
 
     % --- Domain Randomization leggero (Stadi 3-4) ---
     % Range strettamente piu' ristretto del test OOD finale (c_v +/-30%, V_0 +/-20%,
@@ -66,10 +75,12 @@ function cfg = monza_rl_config()
     cfg.dr.noise_std      = 0.001;        % 1 mm su Pose Referencial
 
     % --- Curriculum Learning a 4 stadi (mix anti-Catastrophic Forgetting) ---
+    % stop_avg_reward = 295 su finestra 50 per Stadi 3-4: con goal ~315-340 e
+    % crash ~0..50 richiede ~90-95% di successi reali prima di chiudere lo stadio.
     stages(1) = struct('name', 'Stage1_Diff1',   'diffs', [1],         'probs', [1.00],                  'use_dr', false, 'max_episodes', 500, 'stop_avg_reward', 265);
     stages(2) = struct('name', 'Stage2_Diff12',  'diffs', [1, 2],      'probs', [0.30, 0.70],            'use_dr', false, 'max_episodes', 500, 'stop_avg_reward', 265);
-    stages(3) = struct('name', 'Stage3_Diff123', 'diffs', [1, 2, 3],   'probs', [0.15, 0.25, 0.60],      'use_dr', true,  'max_episodes', 700, 'stop_avg_reward', 265);
-    stages(4) = struct('name', 'Stage4_All_DR',  'diffs', [1, 2, 3, 4],'probs', [0.15, 0.20, 0.25, 0.40],'use_dr', true,  'max_episodes', 900, 'stop_avg_reward', 265);
+    stages(3) = struct('name', 'Stage3_Diff123', 'diffs', [1, 2, 3],   'probs', [0.15, 0.25, 0.60],      'use_dr', true,  'max_episodes', 500, 'stop_avg_reward', 295);
+    stages(4) = struct('name', 'Stage4_All_DR',  'diffs', [1, 2, 3, 4],'probs', [0.15, 0.20, 0.25, 0.40],'use_dr', true,  'max_episodes', 350, 'stop_avg_reward', 290);
     cfg.curriculum = stages;
 
     cfg.seed = 42;

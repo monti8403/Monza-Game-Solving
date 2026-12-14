@@ -67,7 +67,11 @@ classdef MonzaRLEnv < rl.env.MATLABEnvironment
                 dif = this.EvalDifficulty;
                 params = monza_default_params(dif, 'simulink_match');
                 params.u_max    = cfg.u_max;
-                params.max_time = cfg.env.max_time;
+                if isfield(cfg.env, 'eval_max_time')
+                    params.max_time = cfg.env.eval_max_time;
+                else
+                    params.max_time = cfg.env.max_time;
+                end
                 fnames = fieldnames(this.EvalParamsOverride);
                 for i = 1:numel(fnames)
                     params.(fnames{i}) = this.EvalParamsOverride.(fnames{i});
@@ -194,7 +198,12 @@ classdef MonzaRLEnv < rl.env.MATLABEnvironment
             this.PrevU            = u_k;
             this.LastInfo         = info;
 
-            IsDone = info.terminated || (this.StepCount >= cfg.env.max_steps);
+            if this.EvalMode && isfield(cfg.env, 'eval_max_steps')
+                step_limit = cfg.env.eval_max_steps;
+            else
+                step_limit = cfg.env.max_steps;
+            end
+            IsDone = info.terminated || (this.StepCount >= step_limit);
             NextObs = monza_rl_build_obs(obs_raw.pose_ref, obs_raw.vel_ref, est, u_k, dif, cfg);
             LoggedSignals = [];
         end
