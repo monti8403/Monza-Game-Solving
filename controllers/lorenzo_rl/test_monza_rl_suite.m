@@ -47,8 +47,8 @@ function results = test_monza_rl_suite()
         p = make_eval_params(dif, 'simulink_match', cfg);
         r = rollout_policy(p, weights, cfg, 42 + dif);
         nom = [nom, r]; %#ok<AGROW>
-        fprintf('  Diff. %d | success=%d (%-7s) | max_piso=%d | T_tot=%5.2fs | max|u|=%.3f (%.1f deg) | RMS=%.3f | jitter=%6.2f\n', ...
-            dif, r.success, r.reason, r.max_piso, r.T_tot, r.max_u, rad2deg(r.max_u), r.rms_u, r.jitter);
+        fprintf('  Diff. %d | success=%d (%-7s) | max_piso=%d | T_tot=%5.2fs | max|u|=%.3f (%.1f deg) | RMS=%.3f | jitter=%6.2f | TV_rate=%.2f rad/s\n', ...
+            dif, r.success, r.reason, r.max_piso, r.T_tot, r.max_u, rad2deg(r.max_u), r.rms_u, r.jitter, r.tv_rate);
     end
     fprintf('\n');
 
@@ -86,6 +86,7 @@ function results = test_monza_rl_suite()
         'v0_p20',   'V_0 +20%',       struct('v0_scale',  1.20),  1;
         'noise2mm', 'Noise 2 mm',     struct('noise_std', 0.002), 10;
         'delay1',   'Delay 33 ms',    struct('delay_steps', 1),   1;
+        'delay2',   'Delay 66 ms',    struct('delay_steps', 2),   1;
     };
 
     n_scen = size(ood_specs, 1);
@@ -110,7 +111,13 @@ function results = test_monza_rl_suite()
                 for fi = 1:numel(fnames)
                     p.(fnames{fi}) = ov.(fnames{fi});
                 end
-                r = rollout_policy(p, weights, cfg, 1000 * sc + 100 * dif + sd);
+                % Seed condivisi con Pietro per Noise 2 mm: rng(1000*dif + sd, 'twister')
+                if strcmp(key, 'noise2mm')
+                    run_seed = 1000 * dif + sd;
+                else
+                    run_seed = 1000 * sc + 100 * dif + sd;
+                end
+                r = rollout_policy(p, weights, cfg, run_seed);
                 succ_vec(sd) = r.success;
                 piso_vec(sd) = r.max_piso;
                 if r.success
@@ -279,9 +286,12 @@ function r = rollout_policy(params, weights, cfg, seed)
     r.max_u      = max(abs(u_hist));
     r.rms_u      = sqrt(mean(u_hist.^2));
     if numel(u_hist) > 1
-        r.jitter = sum(abs(diff(u_hist))) / params.Ts; % Metrica 3 INTERFACES.md
+        tv_sum    = sum(abs(diff(u_hist)));
+        r.jitter  = tv_sum / params.Ts;                    % Metrica 3 INTERFACES.md [rad/s]
+        r.tv_rate = tv_sum / max(info.sim_time, params.Ts); % Variazione media al secondo [rad/s]
     else
-        r.jitter = 0.0;
+        r.jitter  = 0.0;
+        r.tv_rate = 0.0;
     end
     r.u_hist  = u_hist;
     r.t_sub   = t_sub;

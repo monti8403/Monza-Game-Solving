@@ -134,7 +134,10 @@ function summary = train_monza_sac(max_stage, resume_ckpt, repeat_stage)
         save(fullfile(models_dir, 'monza_sac_weights.mat'), 'weights');
         save(fullfile(ckpt_dir, sprintf('weights_stage%d.mat', k)), 'weights');
         save(hist_path, 'history', 'cfg');
-        evaluate_monza_rl(1:k);
+        evaluate_monza_rl(1:k, false);
+        if k == 4
+            evaluate_monza_rl(1:k, true);
+        end
     end
 
     summary.max_stage = max_stage;

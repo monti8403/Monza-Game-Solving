@@ -45,12 +45,12 @@ function cfg = monza_rl_config()
     cfg.sac.lr_actor            = 3e-4;
     cfg.sac.lr_critic           = 3e-4;
     cfg.sac.lr_entropy          = 3e-4;
-    cfg.sac.lr_finetune         = 1e-4;   % LR ridotto per fine-tuning Stadio 4 (stabilita' off-policy)
+    cfg.sac.lr_finetune         = 5e-5;   % LR morbido per fine-tuning Stadio 4 (stabilita' off-policy)
     cfg.sac.buffer_length       = 100000;
     cfg.sac.mini_batch_size     = 128;
     cfg.sac.target_smooth       = 5e-3;
     cfg.sac.warm_start_steps    = 300;
-    cfg.sac.warm_start_finetune = 1000;   % Pre-riempimento buffer con policy corrente al resume Stadio 4
+    cfg.sac.warm_start_finetune = 1500;   % Pre-riempimento buffer (~90 ep bilanciati) al resume Stadio 4
     cfg.sac.learning_frequency  = 1;      % Aggiornamento Critic a ogni step (max qualita')
     cfg.sac.policy_update_freq  = 2;      % Delayed Policy Update (Fujimoto et al., 2018): piu' stabile e ~30% piu' veloce
     cfg.sac.init_entropy_weight = 0.2;    % Temperatura iniziale bilanciata
@@ -69,10 +69,13 @@ function cfg = monza_rl_config()
 
     % --- Domain Randomization leggero (Stadi 3-4) ---
     % Range strettamente piu' ristretto del test OOD finale (c_v +/-30%, V_0 +/-20%,
-    % noise 2 mm) cosi' i test di Fase 4 restano genuinamente Out-Of-Distribution.
-    cfg.dr.cv_scale_range = [0.85, 1.15]; % +/- 15%
-    cfg.dr.v0_scale_range = [0.90, 1.10]; % +/- 10%
-    cfg.dr.noise_std      = 0.001;        % 1 mm su Pose Referencial
+    % noise 2 mm, delay 66 ms) cosi' i test di Fase 4 restano genuinamente OOD.
+    % In Stadio 4 includiamo anche il ritardo causale 0/33 ms (1 campione Ts) per
+    % compensare il Unit Delay obbligatorio sul ModelReference di Simulink.
+    cfg.dr.cv_scale_range      = [0.85, 1.15]; % +/- 15%
+    cfg.dr.v0_scale_range      = [0.90, 1.10]; % +/- 10%
+    cfg.dr.noise_std           = 0.001;        % 1 mm su Pose Referencial
+    cfg.dr.simulink_delay_mode = true;         % Stadio 4 Opzione 2: 50% 0 ms, 50% 33 ms sensore Simulink, zero delay_steps=1
 
     % --- Curriculum Learning a 4 stadi (mix anti-Catastrophic Forgetting) ---
     % stop_avg_reward = 295 su finestra 50 per Stadi 3-4: con goal ~315-340 e
@@ -80,7 +83,7 @@ function cfg = monza_rl_config()
     stages(1) = struct('name', 'Stage1_Diff1',   'diffs', [1],         'probs', [1.00],                  'use_dr', false, 'max_episodes', 500, 'stop_avg_reward', 265);
     stages(2) = struct('name', 'Stage2_Diff12',  'diffs', [1, 2],      'probs', [0.30, 0.70],            'use_dr', false, 'max_episodes', 500, 'stop_avg_reward', 265);
     stages(3) = struct('name', 'Stage3_Diff123', 'diffs', [1, 2, 3],   'probs', [0.15, 0.25, 0.60],      'use_dr', true,  'max_episodes', 500, 'stop_avg_reward', 295);
-    stages(4) = struct('name', 'Stage4_All_DR',  'diffs', [1, 2, 3, 4],'probs', [0.15, 0.20, 0.25, 0.40],'use_dr', true,  'max_episodes', 350, 'stop_avg_reward', 290);
+    stages(4) = struct('name', 'Stage4_All_DR',  'diffs', [1, 2, 3, 4],'probs', [0.10, 0.15, 0.25, 0.50],'use_dr', true,  'max_episodes', 250, 'stop_avg_reward', 290);
     cfg.curriculum = stages;
 
     cfg.seed = 42;

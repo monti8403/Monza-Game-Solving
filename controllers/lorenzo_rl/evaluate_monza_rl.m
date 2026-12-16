@@ -1,14 +1,18 @@
-function res = evaluate_monza_rl(diffs_to_test)
+function res = evaluate_monza_rl(diffs_to_test, use_sensor_delay)
 % EVALUATE_MONZA_RL Valuta i pesi SAC esportati (monza_rl_controller) su Monza.
 %
-%   res = evaluate_monza_rl()       % Valuta su Diff. 1
-%   res = evaluate_monza_rl(1:4)    % Valuta su Diff. 1..4
+%   res = evaluate_monza_rl()            % Valuta su Diff. 1 (0 ms)
+%   res = evaluate_monza_rl(1:4)         % Valuta su Diff. 1..4 (0 ms)
+%   res = evaluate_monza_rl(1:4, true)   % Valuta su Diff. 1..4 con ritardo sensore 33 ms (Simulink)
 %
 % Calcola le metriche comuni di INTERFACES.md su shared/monza_env_step.m
 % ('simulink_match', fix_piso67_bugs = true) e genera un grafico diagnostico.
 
     if nargin < 1 || isempty(diffs_to_test)
         diffs_to_test = 1;
+    end
+    if nargin < 2 || isempty(use_sensor_delay)
+        use_sensor_delay = false;
     end
 
     this_dir  = fileparts(mfilename('fullpath'));
@@ -23,8 +27,13 @@ function res = evaluate_monza_rl(diffs_to_test)
     weights = s.weights;
     cfg = weights.cfg;
 
+    if use_sensor_delay
+        delay_str = '33 ms sensore (Simulink Unit Delay)';
+    else
+        delay_str = '0 ms (nominale)';
+    end
     fprintf('=================================================================\n');
-    fprintf(' VALUTAZIONE POLICY SAC ESPORTATA (monza_rl_controller)\n');
+    fprintf(' VALUTAZIONE POLICY SAC ESPORTATA — %s\n', delay_str);
     fprintf('=================================================================\n');
 
     res = struct([]);
@@ -43,29 +52,44 @@ function res = evaluate_monza_rl(diffs_to_test)
         [st, obs_raw] = monza_reset(params);
         est = monza_state_estimator(obs_raw.pose_ref, obs_raw.vel_ref, dif, []);
 
-        u_prev = 0.0;
-        u_hist = [];
-        t_sub  = [];
-        x_sub  = [];
-        p_sub  = [];
+        obs_pose = obs_raw.pose_ref;
+        obs_vel  = obs_raw.vel_ref;
+        u_prev   = 0.0;
+        u_hist   = [];
+        t_sub    = [];
+        x_sub    = [];
+        p_sub    = [];
 
         for k = 1:eval_steps
-            u_k = monza_rl_controller(obs_raw.pose_ref, obs_raw.vel_ref, dif, est, u_prev, weights);
+            u_k = monza_rl_controller(obs_pose, obs_vel, dif, est, u_prev, weights);
             u_hist(end+1) = u_k; %#ok<AGROW>
 
             [st, obs_raw, info] = monza_env_step(st, u_k, params);
 
             % Aggiorna stimatore a 30 Hz (come su Simulink) e registra traccia
+            last_pr = obs_raw.pose_ref;
+            last_vr = obs_raw.vel_ref;
             if ~isempty(info.substeps_trace) && ~isempty(info.substeps_trace.t)
                 tr = info.substeps_trace;
                 for j = 1:numel(tr.t)
                     est = monza_state_estimator(tr.pose_ref(j,:), tr.vel_ref(j,:), dif, est);
                 end
+                last_pr = tr.pose_ref(end, :);
+                last_vr = tr.vel_ref(end, :);
                 t_sub = [t_sub; tr.t(:)]; %#ok<AGROW>
                 x_sub = [x_sub; tr.pose_ref(:,1)]; %#ok<AGROW>
                 p_sub = [p_sub; tr.piso(:)]; %#ok<AGROW>
             end
-            est = monza_state_estimator(obs_raw.pose_ref, obs_raw.vel_ref, dif, est);
+            if use_sensor_delay
+                % Ritardo causale 0.033 s: allo step successivo l'Actor e lo stimatore
+                % restano fermi all'ultimo sottostep t_k - 0.033 s (1:1 con Unit Delay)
+                obs_pose = last_pr;
+                obs_vel  = last_vr;
+            else
+                est      = monza_state_estimator(obs_raw.pose_ref, obs_raw.vel_ref, dif, est);
+                obs_pose = obs_raw.pose_ref;
+                obs_vel  = obs_raw.vel_ref;
+            end
             u_prev = u_k;
 
             if info.terminated
@@ -99,53 +123,55 @@ function res = evaluate_monza_rl(diffs_to_test)
     end
     fprintf('\n');
 
-    % Genera figura diagnostica (3 pannelli: x & piso, u(t), curva di training)
-    fig = figure('Visible', 'off', 'Position', [100 100 1200 820]);
+    if ~use_sensor_delay
+        % Genera figura diagnostica (3 pannelli: x & piso, u(t), curva di training)
+        fig = figure('Visible', 'off', 'Position', [100 100 1200 820]);
 
-    subplot(3, 1, 1);
-    r1 = res(1);
-    yyaxis left;
-    plot(r1.t_sub, r1.x_sub, 'b-', 'LineWidth', 1.6);
-    ylabel('x_{ref} [m]');
-    yyaxis right;
-    stairs(r1.t_sub, r1.p_sub, 'r--', 'LineWidth', 1.5);
-    ylim([0.5 7.5]); ylabel('Piano (piso)');
-    grid on; xlabel('Tempo [s]');
-    title(sprintf('Traiettoria Diff. %d (%s, T_{tot}=%.2fs, max piso=%d)', ...
-        r1.dificultad, r1.reason, r1.T_tot, r1.max_piso));
+        subplot(3, 1, 1);
+        r1 = res(1);
+        yyaxis left;
+        plot(r1.t_sub, r1.x_sub, 'b-', 'LineWidth', 1.6);
+        ylabel('x_{ref} [m]');
+        yyaxis right;
+        stairs(r1.t_sub, r1.p_sub, 'r--', 'LineWidth', 1.5);
+        ylim([0.5 7.5]); ylabel('Piano (piso)');
+        grid on; xlabel('Tempo [s]');
+        title(sprintf('Traiettoria Diff. %d (%s, T_{tot}=%.2fs, max piso=%d)', ...
+            r1.dificultad, r1.reason, r1.T_tot, r1.max_piso));
 
-    subplot(3, 1, 2);
-    t_u = (0:numel(r1.u_hist)-1) * cfg.sac.sample_time;
-    stairs(t_u, rad2deg(r1.u_hist), 'k-', 'LineWidth', 1.6); hold on;
-    yline(rad2deg(cfg.u_max),  'r:', 'LineWidth', 1.1);
-    yline(-rad2deg(cfg.u_max), 'r:', 'LineWidth', 1.1);
-    grid on; xlabel('Tempo [s]'); ylabel('Comando u_k [deg]');
-    title(sprintf('Comando a 3 Hz (max|u|=%.1f deg, RMS=%.1f deg, jitter=%.2f)', ...
-        rad2deg(r1.max_u), rad2deg(r1.rms_u), r1.jitter));
+        subplot(3, 1, 2);
+        t_u = (0:numel(r1.u_hist)-1) * cfg.sac.sample_time;
+        stairs(t_u, rad2deg(r1.u_hist), 'k-', 'LineWidth', 1.6); hold on;
+        yline(rad2deg(cfg.u_max),  'r:', 'LineWidth', 1.1);
+        yline(-rad2deg(cfg.u_max), 'r:', 'LineWidth', 1.1);
+        grid on; xlabel('Tempo [s]'); ylabel('Comando u_k [deg]');
+        title(sprintf('Comando a 3 Hz (max|u|=%.1f deg, RMS=%.1f deg, jitter=%.2f)', ...
+            rad2deg(r1.max_u), rad2deg(r1.rms_u), r1.jitter));
 
-    subplot(3, 1, 3);
-    hist_file = fullfile(res_dir, 'train_history.mat');
-    if exist(hist_file, 'file')
-        h = load(hist_file, 'history');
-        ep_all  = [];
-        avg_all = [];
-        for s_i = 1:numel(h.history)
-            ep_all  = [ep_all;  h.history(s_i).episode_reward(:)]; %#ok<AGROW>
-            avg_all = [avg_all; h.history(s_i).average_reward(:)]; %#ok<AGROW>
+        subplot(3, 1, 3);
+        hist_file = fullfile(res_dir, 'train_history.mat');
+        if exist(hist_file, 'file')
+            h = load(hist_file, 'history');
+            ep_all  = [];
+            avg_all = [];
+            for s_i = 1:numel(h.history)
+                ep_all  = [ep_all;  h.history(s_i).episode_reward(:)]; %#ok<AGROW>
+                avg_all = [avg_all; h.history(s_i).average_reward(:)]; %#ok<AGROW>
+            end
+            plot(1:numel(ep_all), ep_all, 'Color', [0.7 0.8 0.95]); hold on;
+            plot(1:numel(avg_all), avg_all, 'b-', 'LineWidth', 1.8);
+            grid on; xlabel('Episodio'); ylabel('Reward');
+            title('Curva di Apprendimento SAC (EpisodeReward & Media mobile)');
+            legend('EpisodeReward', 'AverageReward', 'Location', 'southeast');
         end
-        plot(1:numel(ep_all), ep_all, 'Color', [0.7 0.8 0.95]); hold on;
-        plot(1:numel(avg_all), avg_all, 'b-', 'LineWidth', 1.8);
-        grid on; xlabel('Episodio'); ylabel('Reward');
-        title('Curva di Apprendimento SAC (EpisodeReward & Media mobile)');
-        legend('EpisodeReward', 'AverageReward', 'Location', 'southeast');
-    end
 
-    if numel(diffs_to_test) == 1 && diffs_to_test(1) == 1
-        out_png = fullfile(res_dir, 'stage1_pilot_eval.png');
-    else
-        out_png = fullfile(res_dir, 'eval_all_diffs.png');
+        if numel(diffs_to_test) == 1 && diffs_to_test(1) == 1
+            out_png = fullfile(res_dir, 'stage1_pilot_eval.png');
+        else
+            out_png = fullfile(res_dir, 'eval_all_diffs.png');
+        end
+        saveas(fig, out_png);
+        close(fig);
+        fprintf('Grafico valutazione salvato in: %s\n', out_png);
     end
-    saveas(fig, out_png);
-    close(fig);
-    fprintf('Grafico valutazione salvato in: %s\n', out_png);
 end

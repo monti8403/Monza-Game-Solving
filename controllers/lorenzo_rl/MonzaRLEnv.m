@@ -24,6 +24,7 @@ classdef MonzaRLEnv < rl.env.MATLABEnvironment
         PrevTrueDistExit = 0.0
         PrevU            = 0.0
         StepCount        = 0
+        UseSensorDelay   = false
         LastInfo         = struct()
     end
 
@@ -90,6 +91,18 @@ classdef MonzaRLEnv < rl.env.MATLABEnvironment
                     params.v0_scale  = r_v0(1) + (r_v0(2) - r_v0(1)) * rand();
                     params.noise_std = cfg.dr.noise_std;
                 end
+
+                % In Stadio 4 Opzione 2: 50% 0 ms, 50% 33 ms ritardo sensore Simulink
+                % (1:1 con Unit Delay 0.033 s in retroazione, zero delay_steps=1)
+                this.UseSensorDelay = false;
+                params.delay_steps  = 0;
+                if this.StageIdx == 4 && isfield(cfg.dr, 'simulink_delay_mode') && cfg.dr.simulink_delay_mode
+                    this.UseSensorDelay = (rand() >= 0.5);
+                end
+            end
+
+            if this.EvalMode
+                this.UseSensorDelay = false;
             end
 
             % 2) Reset simulatore fisico e stimatore anti-cheating
@@ -129,6 +142,8 @@ classdef MonzaRLEnv < rl.env.MATLABEnvironment
             % 3) Aggiorna lo stimatore anti-cheating a ogni sottostep da 0.033 s
             %    (coerente con l'esecuzione a 30 Hz in Simulink!)
             est = this.EstState;
+            last_pr_delayed = obs_raw.pose_ref;
+            last_vr_delayed = obs_raw.vel_ref;
             if ~isempty(info.substeps_trace) && ~isempty(info.substeps_trace.t)
                 n_sub = size(info.substeps_trace.pose_ref, 1);
                 for j = 1:n_sub
@@ -136,10 +151,22 @@ classdef MonzaRLEnv < rl.env.MATLABEnvironment
                     if params.noise_std > 0
                         pr = pr + params.noise_std * randn(1, 2);
                     end
-                    est = monza_state_estimator(pr, info.substeps_trace.vel_ref(j, :), dif, est);
+                    vr = info.substeps_trace.vel_ref(j, :);
+                    est = monza_state_estimator(pr, vr, dif, est);
+                    last_pr_delayed = pr;
+                    last_vr_delayed = vr;
                 end
             end
-            est = monza_state_estimator(obs_raw.pose_ref, obs_raw.vel_ref, dif, est);
+            if this.UseSensorDelay
+                % Ritardo causale 1 campione (33 ms): l'osservazione vista dall'Actor
+                % e' quella del sottostep t_k - 0.033 s (1:1 con Unit Delay di Simulink)
+                obs_pose_next = last_pr_delayed;
+                obs_vel_next  = last_vr_delayed;
+            else
+                est = monza_state_estimator(obs_raw.pose_ref, obs_raw.vel_ref, dif, est);
+                obs_pose_next = obs_raw.pose_ref;
+                obs_vel_next  = obs_raw.vel_ref;
+            end
 
             % 4) Calcolo della Reward a 5 termini (privileged reward solo in training)
             rw = cfg.reward;
@@ -204,7 +231,7 @@ classdef MonzaRLEnv < rl.env.MATLABEnvironment
                 step_limit = cfg.env.max_steps;
             end
             IsDone = info.terminated || (this.StepCount >= step_limit);
-            NextObs = monza_rl_build_obs(obs_raw.pose_ref, obs_raw.vel_ref, est, u_k, dif, cfg);
+            NextObs = monza_rl_build_obs(obs_pose_next, obs_vel_next, est, u_k, dif, cfg);
             LoggedSignals = [];
         end
     end
