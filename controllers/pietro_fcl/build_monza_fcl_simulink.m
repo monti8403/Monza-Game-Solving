@@ -1,29 +1,30 @@
-function model_path = build_monza_fcl_simulink()
-% BUILD_MONZA_FCL_SIMULINK Crea programmaticamente controllers/pietro_fcl/Monza_fcl_simulink.slx
+function model_path = build_monza_fcl_simulink(use_fixed_plant)
+% BUILD_MONZA_FCL_SIMULINK Crea programmaticamente il modello Simulink chiuso di Pietro.
 %
-%   model_path = build_monza_fcl_simulink()
+%   model_path = build_monza_fcl_simulink()        % default: true  -> TFM_SIMULACI_N1_fixed.slx
+%   model_path = build_monza_fcl_simulink(true)    % Monza_fcl_simulink.slx (pianta sim_fixed R2025b)
+%   model_path = build_monza_fcl_simulink(false)   % Monza_fcl_simulink_official.slx (pianta originale)
 %
 % Architettura del modello Simulink (allinea il confronto 1:1 con lorenzo_rl):
-%   - Reference al blocco ufficiale READ-ONLY: official_sim/TFM_SIMULACI_N1.slx
-%     (porte IN: 1=DIFICULTAD, 2=U; porte OUT: 1=Pose Inercial, 2=Pose Referencial, 3=Vel Referencial).
+%   - Reference alla pianta condivisa (TFM_SIMULACI_N1_fixed.slx di default oppure
+%     official_sim/TFM_SIMULACI_N1.slx per il confronto prima/dopo richiesto dal Prof. Dominguez).
 %   - Unit Delay causale da 1 campione (Ts = 0.033 s) in retroazione su Pose Referencial
-%     (IC = [-0.11, 0.106]) e Vel Referencial (IC = [0, 0]) per rompere il loop algebrico
-%     del ModelReference esattamente come concordato con Lorenzo.
+%     (IC = [-0.11, 0.106]) e Vel Referencial (IC = [0, 0]) per rompere il loop algebrico.
 %   - Blocco MATLAB Function (FCL_QuasiSMC_Controller) eseguito a Ts = 0.033 s:
-%       * aggiorna lo stimatore anti-cheating (identico a shared/monza_state_estimator.m)
-%         a 0.033 s a monte dello ZOH interno di TFM_SIMULACI_N1.slx;
-%       * calcola il comando u tramite FSM + FCL/Artstein + Quasi-SMC con parametro
-%         esplicito K_rob (0 = FCL puro, 0.55 = FCL + Quasi-SMC) e saturazione esatta
-%         w_sat in [sin(phi - pi/4), sin(phi + pi/4)].
+%       * stimatore anti-cheating a 30 Hz a monte dello ZOH interno;
+%       * FSM + FCL/Artstein + Quasi-SMC con flag esplicito K_rob e saturazione esatta w_sat(x).
 %   - official_sim/ resta rigorosamente READ-ONLY.
+
+    if nargin < 1 || isempty(use_fixed_plant)
+        use_fixed_plant = true;
+    end
 
     this_dir     = fileparts(mfilename('fullpath'));
     repo_root    = fileparts(fileparts(this_dir));
     official_dir = fullfile(repo_root, 'official_sim');
+    simfix_dir   = fullfile(repo_root, 'shared', 'sim_fixed');
 
-    if isempty(strfind(path, official_dir)) %#ok<STREMP>
-        addpath(official_dir);
-    end
+    addpath(official_dir, simfix_dir);
 
     % Sposta cache Simulink in cartella temporanea per non sporcare il repo
     prev_cfg  = Simulink.fileGenControl('getConfig');
@@ -36,7 +37,13 @@ function model_path = build_monza_fcl_simulink()
         'CacheFolder', prev_cfg.CacheFolder, ...
         'CodeGenFolder', prev_cfg.CodeGenFolder)); %#ok<NASGU>
 
-    model_name = 'Monza_fcl_simulink';
+    if use_fixed_plant
+        model_name = 'Monza_fcl_simulink';
+        plant_ref  = 'TFM_SIMULACI_N1_fixed';
+    else
+        model_name = 'Monza_fcl_simulink_official';
+        plant_ref  = 'TFM_SIMULACI_N1';
+    end
     model_path = fullfile(this_dir, [model_name '.slx']);
 
     if bdIsLoaded(model_name)
@@ -46,9 +53,8 @@ function model_path = build_monza_fcl_simulink()
         delete(model_path);
     end
 
-    % Nota Simulink: official_sim/TFM_SIMULACI_N1.slx (READ-ONLY) e' salvato con
-    % VariableStepDiscrete; il modello padre deve usare lo stesso SolverType per
-    % referenziarlo via ModelReference. Tutti i blocchi sono discreti a Ts = 0.033 s.
+    % Nota Simulink: TFM_SIMULACI_N1(_fixed).slx usa VariableStepDiscrete;
+    % il modello padre usa lo stesso SolverType (tutti i blocchi sono discreti a Ts = 0.033 s).
     new_system(model_name);
     set_param(model_name, ...
         'SolverType', 'Variable-step', ...
@@ -75,9 +81,9 @@ function model_path = build_monza_fcl_simulink()
         'OutDataTypeStr', 'double', ...
         'Position', [40, 360, 100, 390]);
 
-    % 3) ModelReference al blocco ufficiale READ-ONLY TFM_SIMULACI_N1
+    % 3) ModelReference alla pianta Simulink selezionata
     add_block('simulink/Ports & Subsystems/Model', [model_name '/Monza_Official_Plant'], ...
-        'ModelName', 'TFM_SIMULACI_N1', ...
+        'ModelName', plant_ref, ...
         'Position', [430, 100, 650, 260]);
 
     % 4) Unit Delay causali (0.033 s) in retroazione per rompere il loop algebrico

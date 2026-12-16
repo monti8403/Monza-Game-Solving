@@ -64,6 +64,7 @@ ood_cases = {
     'V_0 +20% (x1.2)',       @(d) set_p(monza_default_params(d, 'simulink_match'), 'v0_scale',  1.2);
     'Noise 2mm (pose_ref)',  @(d) set_p(monza_default_params(d, 'simulink_match'), 'noise_std', 0.002);
     'Delay 1 step (33ms)',   @(d) set_p(monza_default_params(d, 'simulink_match'), 'delay_steps', 1);
+    'Delay 2 steps (66ms)',  @(d) set_p(monza_default_params(d, 'simulink_match'), 'delay_steps', 2);
     'physics_exact (a=1.0)', @(d) set_p(monza_default_params(d, 'physics_exact'),  'roll_inertia_factor', 1.0);
     'physics_exact (a=1.5)', @(d) set_p(monza_default_params(d, 'physics_exact'),  'roll_inertia_factor', 1.5);
 };
@@ -239,10 +240,13 @@ function res = run_full_episode(params, cfg)
     res.max_u    = max(abs(u_cmd));
     res.rms_u    = sqrt(mean(u_cmd.^2));
     if numel(u_cmd) > 1
-        % Metrica 3 INTERFACES.md: (1/Ts) * sum |u[k] - u[k-1]| (allineata a lorenzo_rl)
-        res.jitter = sum(abs(diff(u_cmd))) / params.Ts;
+        % Metrica 3 INTERFACES.md: (1/Ts)*sum|du| + TV_rate = sum|du|/T_tot
+        tv = sum(abs(diff(u_cmd)));
+        res.jitter  = tv / params.Ts;
+        res.tv_rate = tv / max(params.dt_ctrl, res.t_tot);
     else
-        res.jitter = 0.0;
+        res.jitter  = 0.0;
+        res.tv_rate = 0.0;
     end
     res.t = t_all; res.x = x_all; res.y = y_all; res.v = v_all;
     res.piso = piso_all; res.cont = cont_all;
