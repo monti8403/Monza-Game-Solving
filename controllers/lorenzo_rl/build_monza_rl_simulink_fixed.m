@@ -1,29 +1,24 @@
 function cmp = build_monza_rl_simulink_fixed()
-% BUILD_MONZA_RL_SIMULINK_FIXED Crea la copia corretta TFM_SIMULACI_N1_fixed.slx
-% e Monza_rl_simulink_fixed.slx, poi esegue il confronto Simulink Prima vs Dopo.
+% BUILD_MONZA_RL_SIMULINK_FIXED Crea Monza_rl_simulink_fixed.slx puntando alla
+% pianta condivisa shared/sim_fixed/TFM_SIMULACI_N1_fixed.slx e verifica Prima vs Dopo.
 %
 % Rispetto a official_sim/ (mantenuta 100% READ-ONLY):
-%   - Copia official_sim/TFM_SIMULACI_N1.slx -> sim_fixed/TFM_SIMULACI_N1_fixed.slx
-%     applicando SOLO i 3 fix oggettivi:
-%       1) solver_fixed.m (roots() + prima radice reale in avanti, compatibile R2025b)
-%       2) case 6 in solver_fixed.m: -0.16 invece di +0.16
-%       3) case 7 in MAIN: finestra valida [x7i, x7d] + arresto goal su stabilizzazione
+%   - Usa shared/sim_fixed/TFM_SIMULACI_N1_fixed.slx (creata e verificata 1:1
+%     da shared/sim_fixed/build_and_verify_sim_fixed.m).
 %   - Crea controllers/lorenzo_rl/Monza_rl_simulink_fixed.slx (identico a
 %     Monza_rl_simulink.slx, stesso Unit Delay causale 0.033 s concordato con Pietro,
-%     ma puntato a TFM_SIMULACI_N1_fixed).
-%   - Esegue verifica 1:1 open-loop contro monza_env_step(fix_piso67_bugs=true)
-%     e confronto chiuso Prima (official_sim) vs Dopo (sim_fixed) su Diff. 1..4.
+%     ma puntato a shared/sim_fixed/TFM_SIMULACI_N1_fixed.slx).
+%   - Esegue il confronto chiuso Prima (official_sim) vs Dopo (sim_fixed) su Diff. 1..4.
 
     this_dir   = fileparts(mfilename('fullpath'));
     repo_root  = fileparts(fileparts(this_dir));
     off_dir    = fullfile(repo_root, 'official_sim');
     shared_dir = fullfile(repo_root, 'shared');
-    fix_dir    = fullfile(this_dir, 'sim_fixed');
+    fix_dir    = fullfile(shared_dir, 'sim_fixed');
     res_dir    = fullfile(this_dir, 'results');
-    if ~exist(fix_dir, 'dir'), mkdir(fix_dir); end
     if ~exist(res_dir, 'dir'), mkdir(res_dir); end
 
-    addpath(off_dir, shared_dir, this_dir, fix_dir);
+    addpath(off_dir, shared_dir, fix_dir, this_dir);
 
     % Reindirizza cache/codegen in tempdir per non sporcare la repo con slprj/
     old_cfg = Simulink.fileGenControl('getConfig');
@@ -38,110 +33,15 @@ function cmp = build_monza_rl_simulink_fixed()
     cleanup_h = onCleanup(@() restore_env(old_cfg, {top_fix, top_orig, plant_mdl})); %#ok<NASGU>
 
     %% -------------------------------------------------------------------------
-    %  1) COSTRUZIONE TFM_SIMULACI_N1_fixed.slx (copia da official_sim/)
+    %  1) VERIFICA PRESENZA PIANTA CONDIVISA shared/sim_fixed/TFM_SIMULACI_N1_fixed.slx
     %  -------------------------------------------------------------------------
-    src_plant = fullfile(off_dir, 'TFM_SIMULACI_N1.slx');
     dst_plant = fullfile(fix_dir, [plant_mdl '.slx']);
-    if bdIsLoaded(plant_mdl), close_system(plant_mdl, 0); end
-    copyfile(src_plant, dst_plant, 'f');
-    load_system(dst_plant);
-
-    rt = sfroot();
-    all_charts = rt.find('-isa', 'Stateflow.EMChart', '-regexp', 'Path', ['^' plant_mdl '/']);
-    ch_sol  = [];
-    ch_main = [];
-    for ci = 1:numel(all_charts)
-        sc_i = all_charts(ci).Script;
-        if contains(sc_i, 'coder.extrinsic(''solver'')')
-            ch_sol = all_charts(ci);
-        elseif contains(sc_i, 'function monza_tfm')
-            ch_main = all_charts(ci);
-        end
-    end
-
-    % 1a) Patch chart solver -> chiama solver_fixed
-    if isempty(ch_sol)
-        error('build_monza_rl_simulink_fixed:missingSolverChart', 'Chart solver non trovato.');
-    end
-    scr_sol = ch_sol.Script;
-    scr_sol = strrep(scr_sol, 'coder.extrinsic(''solver'');', 'coder.extrinsic(''solver_fixed'');');
-    scr_sol = strrep(scr_sol, '=solver(', '=solver_fixed(');
-    ch_sol.Script = scr_sol;
-
-    % 1b) Patch MAIN -> case 7 finestra valida [x7i, x7d] + stabilizzazione goal
-    if isempty(ch_main)
-        error('build_monza_rl_simulink_fixed:missingMainChart', 'Chart MAIN non trovato.');
-    end
-    scr_main = ch_main.Script;
-
-    % Aggiunge persistent timer_piso7 subito dopo aux=0;
-    target_aux = 'aux=0;';
-    repl_aux = sprintf([ ...
-        'aux=0;\n' ...
-        'persistent timer_piso7;\n' ...
-        'if isempty(timer_piso7)\n' ...
-        '    timer_piso7 = 0;\n' ...
-        'end']);
-    if ~contains(scr_main, 'timer_piso7')
-        scr_main = strrep(scr_main, target_aux, repl_aux);
-    end
-
-    % Azzera timer_piso7 ogni volta che si e' su piani < 7
-    target_rot = 'a=cos(giro);';
-    repl_rot = sprintf([ ...
-        'if piso < 7\n' ...
-        '    timer_piso7 = 0;\n' ...
-        'end\n' ...
-        'a=cos(giro);']);
-    scr_main = strrep(scr_main, target_rot, repl_rot);
-
-    % Sostituisce il bug di case 7 (xo>=(x7i) || xo<(x7d))
-    old_c7 = 'if xo>=(x7i) || xo<(x7d)';
-    if ~contains(scr_main, old_c7)
-        error('build_monza_rl_simulink_fixed:missingCase7', 'Stringa bug case 7 non trovata in MAIN.');
-    end
-    idx_c7 = strfind(scr_main, old_c7);
-    idx_end = strfind(scr_main(idx_c7(1):end), 'end');
-    % Sostituisce l'intero blocco if ... end di case 7
-    block_old = scr_main(idx_c7(1) : idx_c7(1) + idx_end(1) + 2);
-    block_new = sprintf([ ...
-        'if xo < (x7i) || xo > (x7d)\n' ...
-        '                set_param(gcs, ''SimulationCommand'', ''stop'')\n' ...
-        '            else\n' ...
-        '                timer_piso7 = timer_piso7 + 1;\n' ...
-        '                if (timer_piso7 >= 10 && abs(dxt) < 0.05) || (timer_piso7 >= 30)\n' ...
-        '                    set_param(gcs, ''SimulationCommand'', ''stop'')\n' ...
-        '                end\n' ...
-        '            end']);
-    scr_main = [scr_main(1:idx_c7(1)-1), block_new, scr_main(idx_c7(1)+numel(block_old):end)];
-
-    % Se entra in stiction (cont==2) sul Piano 7 dentro finestra -> stop come goal
-    old_coul = 'x_reposo=a*xo+b*yo;';
-    repl_coul = sprintf([ ...
-        'x_reposo=a*xo+b*yo;\n' ...
-        '        if piso == 7\n' ...
-        '            set_param(gcs, ''SimulationCommand'', ''stop'')\n' ...
-        '        end']);
-    scr_main = strrep(scr_main, old_coul, repl_coul);
-
-    % Salvaguardia caduta fuori disco in cont==1 (evita caduta infinita a y=-1800 m)
-    old_fall = 'if cont==1';
-    repl_fall = sprintf([ ...
-        'if cont==1\n' ...
-        '        if yo < -0.26 || abs(xo) > 0.26\n' ...
-        '            set_param(gcs, ''SimulationCommand'', ''stop'')\n' ...
-        '        end']);
-    scr_main = strrep(scr_main, old_fall, repl_fall);
-
-    ch_main.Script = scr_main;
-
-    save_system(plant_mdl, dst_plant);
-    delete_r_backups(fix_dir, [plant_mdl '.slx.r*']);
-    close_system(plant_mdl, 0);
-    fprintf('Pianta corretta salvata in: %s\n', dst_plant);
+    assert(isfile(dst_plant), ...
+        'Pianta condivisa non trovata: %s (eseguire build_and_verify_sim_fixed).', dst_plant);
+    fprintf('Uso pianta condivisa: %s\n', dst_plant);
 
     %% -------------------------------------------------------------------------
-    %  2) COSTRUZIONE Monza_rl_simulink_fixed.slx (stesso schema, punta a fixed)
+    %  2) COSTRUZIONE Monza_rl_simulink_fixed.slx (stesso schema, punta a shared/sim_fixed)
     %  -------------------------------------------------------------------------
     src_top = fullfile(this_dir, [top_orig '.slx']);
     dst_top = fullfile(this_dir, [top_fix  '.slx']);
@@ -154,7 +54,7 @@ function cmp = build_monza_rl_simulink_fixed()
     init_cmd = sprintf([ ...
         'd_rl = fileparts(which(''Monza_rl_simulink_fixed'')); ' ...
         'd_root = fileparts(fileparts(d_rl)); ' ...
-        'addpath(fullfile(d_root,''official_sim''), fullfile(d_root,''shared''), d_rl, fullfile(d_rl,''sim_fixed'')); ' ...
+        'addpath(fullfile(d_root,''official_sim''), fullfile(d_root,''shared''), fullfile(d_root,''shared'',''sim_fixed''), d_rl); ' ...
         'Ts = 0.033; ' ...
         'if ~exist(''RL_NOISE_STD'',''var''), RL_NOISE_STD = 0.0; end; ' ...
         'if ~exist(''RL_DELAY_ON'',''var''),  RL_DELAY_ON  = 0.0; end; ' ...
