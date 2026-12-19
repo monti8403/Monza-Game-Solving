@@ -36,12 +36,15 @@ whose local slope and tangent inclination angle with respect to $X_r$ are:
     \label{eq:slope}
 \end{equation}
 
-The vertex at $x = 0$ is a geometric maximum of every track and therefore constitutes an unstable equilibrium when the disk is level ($u = 0$). From the official geometric data (\texttt{dificultad1..4.mat}, \texttt{MAIN}, and \texttt{shared/monza\_default\_params.m}), the outer disk radius is $R_{\text{ext}} = 0.2457\ \text{m}$, the usable inner radius is $R_{\text{int}} = 0.21143\ \text{m}$, and the seven active tracks are uniformly spaced vertically by $\Delta h = 0.0457\ \text{m}$:
+The vertex at $x = 0$ is a geometric maximum of every track and therefore constitutes an unstable equilibrium when the disk is level ($u = 0$). From the official geometric data (\texttt{circulos.mat}, \texttt{dificultad1..4.mat}, \texttt{MAIN}, and \texttt{shared/monza\_default\_params.m}), the outer disk radius is $R_{\text{ext}} = 0.2457\ \text{m}$, the usable inner radius is $R_{\text{int}} = 0.21143\ \text{m}$, and the seven active tracks are uniformly spaced vertically by $\Delta h = 0.0457\ \text{m}$:
 \begin{equation}
     h_i \in \{+0.1143,\ +0.0686,\ +0.0229,\ -0.0229,\ -0.0686,\ -0.1143,\ -0.1600\}\ \text{m}, \quad i = 1,\dots,7.
     \label{eq:heights}
 \end{equation}
 Across difficulty levels $1$ through $4$, the horizontal spans of tracks $1$--$6$ progressively extend across $x = 0$, narrowing the drop apertures and forcing the coin to traverse the unstable vertex $x = 0$ from Difficulty~2 onward. Track~7 retains a fixed target window $x \in [-0.12744,\ -0.02554]\ \text{m}$ across all difficulty levels.
+
+\paragraph{Note on CAD slide vs.\ simulator geometry.}
+The preliminary CAD drawings in the assignment slides \cite{dominguez2017} (slides~11--12) annotate $R_{\text{ext}} = 251.43\ \text{mm}$, $R_{\text{int}} = 205.72\ \text{mm}$, and rounded track heights $h_{3,4} = \pm 0.03\ \text{m}$ (plus the non-active upper cover parabola at $+0.16\ \text{m}$). Direct inspection of the official simulator files (\texttt{circulos.mat}, \texttt{solver.m}, and \texttt{TFM\_SIMULACI\_N1.slx}) confirms the exact implemented values above ($0.2457\ \text{m}$, $0.21143\ \text{m}$, and $\pm 0.0229\ \text{m}$), which are used throughout this work for strict plant fidelity.
 
 \subsection{Constrained Motion on a Parabolic Track (Euler--Lagrange Formulation)}
 The coin is modeled as a rigid body of mass $M$, radius $r$, and centroidal moment of inertia $I$ moving along the holonomic constraint $y_i(x) = -a x^2 + h_i$. Under the quasi-static assumption between Zero-Order Hold (ZOH) actuation updates ($\dot{u} = \ddot{u} = 0$ within each control interval), $x$ is chosen as the single generalized coordinate.
@@ -96,8 +99,11 @@ Dividing through by $M \kappa (1 + 4a^2 x^2)$---noting that the metric factor $(
     \label{eq:el_exact}
 \end{equation}
 
+\paragraph{Quasi-static assumption and unilateral contact.}
+For a time-varying disk angle $u(t)$, differentiating $\mathbf{r}_o = R(u)\mathbf{r}_r$ yields the inertial velocity $\mathbf{v}_o = R(u)\bigl(\mathbf{v}_r + \dot{u}\,\mathbf{k}\times\mathbf{r}_r\bigr)$, introducing centrifugal ($\propto \dot{u}^2$), Euler ($\propto \ddot{u}$), and Coriolis ($2M\dot{u}\,\mathbf{k}\times\mathbf{v}_r$) forces. While Coriolis acts normal to the track and does not enter the tangential equation directly, together with $\dot{u}^2$ and $\ddot{u}$ it modifies the unilateral normal reaction $N(t)$. Because \texttt{TFM\_SIMULACI\_N1.slx} accepts a kinematic disk angle $u$ through a pure ZOH ($T_u = 0.33\ \text{s}$) with no actuator/motor dynamics model, $\dot{u} = \ddot{u} = 0$ holds strictly on every open interval $(kT_u, (k+1)T_u)$, making the quasi-static assumption consistent with the official plant. On real hardware, however, large instantaneous tilt steps at ZOH boundaries (e.g., $\Delta u \approx 1.2\ \text{rad}$ over $0.33\ \text{s}$) would generate significant $\ddot{u}$ and $\dot{u}^2 r$ accelerations and risk coin liftoff ($N < 0$); this physical limitation is revisited in Section~7.
+
 \paragraph{Reduction to the simplified official simulator model.}
-Across the entire active track domain ($|x| \le 0.21142\ \text{m}$), $4a^2 x^2 \le 0.0521$ and $\sqrt{1 + 4a^2 x^2} \in [1,\ 1.0257]$ (a maximum metric deviation of $2.6\%$). Neglecting arc-length curvature, the quadratic Christoffel term in $\dot{x}^2$, non-inertial disk-rate terms ($\dot{u}, \ddot{u}$), and rotational inertia ($\kappa = 1$) reduces \eqref{eq:el_exact} to the simplified equation implemented in \texttt{TFM\_SIMULACI\_N1.slx} (\texttt{Switch Case Action Subsystem1 / MATLAB Function4}):
+Across the entire active track domain ($|x| \le 0.21142\ \text{m}$), $4a^2 x^2 \le 0.0521$ and $\sqrt{1 + 4a^2 x^2} \in [1,\ 1.0257]$ (a maximum metric deviation of $2.6\%$). Neglecting arc-length curvature, the quadratic Christoffel term in $\dot{x}^2$, non-inertial disk-rate terms ($\dot{u}, \ddot{u}$), unilateral contact loss, and rotational inertia ($\kappa = 1$) reduces \eqref{eq:el_exact} to the simplified equation implemented in \texttt{TFM\_SIMULACI\_N1.slx} (\texttt{Switch Case Action Subsystem1 / MATLAB Function4}):
 \begin{equation}
     \ddot{x} = -g \sin\bigl(\arctan(-1.08x) + u\bigr) - \frac{c_v}{M}\dot{x}, \qquad \dot{y} = -1.08\,x\,\dot{x}.
     \label{eq:sim_simplified}
@@ -140,7 +146,7 @@ With local receiving tangent angle $\phi_{\text{imp}} = \arctan(-2a x_{\text{imp
 \begin{equation}
     \boxed{
         \dot{x}^+ = \eta \bigl(v_{xr}^- \cos\phi_{\text{imp}} + v_{yr}^- \sin\phi_{\text{imp}}\bigr)\cos\phi_{\text{imp}}
-        = \eta\,\frac{v_{xo}^-( \cos u - y'_{\text{imp}}\sin u) + v_{yo}^-(\sin u + y'_{\text{imp}}\cos u)}{1 + (y'_{\text{imp}})^2},
+        = \eta\,\frac{v_{xo}^-(\cos u - y'_{\text{imp}}\sin u) + v_{yo}^-(\sin u + y'_{\text{imp}}\cos u)}{1 + (y'_{\text{imp}})^2},
     }
     \label{eq:reception}
 \end{equation}

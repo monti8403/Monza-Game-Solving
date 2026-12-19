@@ -1,26 +1,114 @@
 % =========================================================================
 \section{Phase 3: Nonlinear Control Alternatives and Design}
 % =========================================================================
-Because the assignment strictly excludes purely linear controllers (PID, linear LQR), two distinct nonlinear control architectures are designed in parallel on the shared interface defined in \texttt{INTERFACES.md}.
+Because purely linear controllers (PID, linear LQR) are explicitly prohibited by the assignment \cite{dominguez2017}, two fundamentally different nonlinear control paradigms were designed independently on the shared anti-cheating interface defined in \texttt{INTERFACES.md}. Both controllers read exclusively $[x, y]$, $[\dot{x}, \dot{y}]$, \texttt{dificultad}, and their own past commands via \texttt{shared/monza\_state\_estimator.m}, with common input saturation $|u| \le u_{\max} = \pi/4\ \text{rad}$ updated at $T_u = 0.33\ \text{s}$.
 
-\subsection{Analytical Model-Based Controller (Pietro)}
-The analytical controller (\texttt{controllers/pietro\_fcl/}) follows a two-level hierarchical architecture reading exclusively the official outputs via \texttt{shared/monza\_state\_estimator.m}:
+\subsection{Analytical Model-Based Controller: FSM + CLF/Artstein + Quasi-SMC (Pietro Gaidano)}
+The analytical controller (\texttt{controllers/pietro\_fcl/}) adopts a two-level hierarchical structure separating continuous-time nonlinear stabilization from discrete hybrid supervision.
+
+\subsubsection{Low-Level Law (\texttt{fcl\_qsmc\_law.m} and \texttt{pietro\_controller\_params.m})}
+Defining the tracking error $e = x - x_{\text{ref}}$, $\dot{e} = \dot{x} - v_{\text{ref}}$, and sliding variable $s = \dot{e} + \lambda e$ in position-regulation mode ($\lambda = 2.4\ \text{s}^{-1}$, $k_s = 1.6\ \text{s}^{-1}$, $\Phi = 0.25\ \text{m/s}$) or $s = \dot{x} - v_{\text{ref}}$ in velocity-tracking mode ($k_v = 2.6\ \text{s}^{-1}$, $\Phi_v = 0.20\ \text{m/s}$), we take the quadratic Control Lyapunov Function (CLF) $V(s) = \frac{1}{2}s^2$.
+
+To prevent inter-sample bias caused by the $T_u = 0.33\ \text{s}$ ZOH while the coin moves along a curved parabola, the track slope is evaluated at the midpoint lookahead coordinate $x_{\text{eff}} = \operatorname{clip}(x + \frac{1}{2}T_u \dot{x},\, -0.215,\, 0.215)\ \text{m}$, giving $\phi_{\text{eff}} = \arctan(-1.08\,x_{\text{eff}})$ (which coincides identically with $\phi(x)$ at equilibrium $\dot{x} = 0$). Using the virtual input $w = \sin(\phi_{\text{eff}} + u)$ (Artstein's theorem \cite{artstein1983} and exact feedback inversion \cite{slotine1991,khalil2002}), the commanded acceleration combines nominal CLF feedback with a continuous Quasi-SMC robust term:
+\begin{equation}
+    a_{\text{des}} = a_{\text{clf}} + a_{\text{rob}}, \qquad
+    a_{\text{clf}} = \begin{cases}
+        a_{\text{ref}} - \lambda \dot{e} - k_s s & (\text{position mode}), \\
+        a_{\text{ref}} - k_v s & (\text{velocity mode}),
+    \end{cases} \qquad
+    a_{\text{rob}} = -K_{\text{rob}}\operatorname{sat}\!\left(\frac{s}{\Phi_{\text{eff}}}\right).
+\end{equation}
+Outside the boundary layer ($|s| > \Phi_{\text{eff}}$), provided $K_{\text{rob}}$ dominates the matched uncertainty bound $|d| \le D$, the CLF derivative satisfies $\dot{V}(s) \le -k_s s^2 - (K_{\text{rob}} - D)|s| < 0$, guaranteeing finite-time reaching of the boundary layer and uniform ultimate boundedness. Inverting the nominal damping yields $w_{\text{nom}} = -(a_{\text{des}} + \gamma \dot{x})/g$, followed by exact state-dependent clamping and trigonometric inversion:
+\begin{equation}
+    w_{\text{sat}} = \operatorname{clip}\!\bigl(w_{\text{nom}},\, \sin(\phi_{\text{eff}} - u_{\max}),\, \sin(\phi_{\text{eff}} + u_{\max})\bigr),
+    \qquad
+    u = \arcsin(w_{\text{sat}}) - \phi_{\text{eff}},
+    \label{eq:clf_law}
+\end{equation}
+which maps $|u| \le u_{\max}$ without actuator-saturation mismatch. An explicit ablation parameter $K_{\text{rob}} \in \{0.0,\ 0.55\}\ \text{m/s}^2$ compares pure CLF ($K_{\text{rob}} = 0$) against robust CLF + Quasi-SMC ($K_{\text{rob}} = 0.55$).
+
+\paragraph{Level-0 Single-Track Verification (\texttt{test\_level0\_single\_track.m}).}
+Evaluating the linearized $10$-substep discrete ZOH map around $x = 0$ shows that all closed-loop poles remain well inside the unit circle across $c_v \pm 30\%$ ($\max|z| \le 0.595$, compared with the unstable open-loop pole $z_1 = 1.912$). As illustrated in Figure~\ref{fig:level0_single_track}, CLF + Quasi-SMC stabilizes the unstable saddle $x_{\text{ref}} = 0$ in $0.83\ \text{s}$ without overshoot, completely eliminates the chattering oscillation exhibited by ideal discontinuous SMC ($\Phi = 0$, time-normalized control variation rate $\text{TV}_{\text{rate}} = 0.04$ vs.\ $0.46\ \text{rad/s}$), tracks multi-step setpoints with lower RMSE ($0.0335\ \text{m}$ vs.\ $0.0419\ \text{m}$ for pure CLF), regulates exit velocities $v_{\text{ref}} \in [0.12, 0.28]\ \text{m/s}$ within $\le 0.013\ \text{m/s}$, and stabilizes $6/6$ single-track OOD scenarios including \texttt{physics\_exact} ($\kappa = 1.5$).
+
+The residual steady-state offset of $\approx 7\ \text{mm}$ visible in panels \texttt{L0.1}, \texttt{L0.2}, and \texttt{L0.4} of Figure~\ref{fig:level0_single_track} is caused by the Coulomb static friction dead-zone ($\texttt{cont} = 2$): once $|\dot{x}| < 0.02\ \text{m/s}$ and $|\phi(x)+u| < 0.01\ \text{rad}$, the coin locks and requires $|\phi(x)+u| > 0.02\ \text{rad}$ to break free. Integral action was deliberately omitted on this single-track law because integrating across a static-friction dead-zone under a slow $0.33\ \text{s}$ ZOH risks inducing \textit{stick-slip} limit cycles (\textit{hunting}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/level0_single_track.png}
+    \caption{Level-0 validation on \texttt{shared/monza\_env\_step.m} (adapted from \texttt{test\_level0\_single\_track.m}): (top-left, top-right) saddle stabilization at $x=0$ and ZOH control signal showing chattering elimination via $\Phi=0.25$; (bottom-left) multi-setpoint tracking; (bottom-right) OOD stabilization under exact Euler--Lagrange rolling-disk dynamics ($\kappa = 1.5$). The $\approx 7\ \text{mm}$ steady-state offset stems from the Coulomb stiction dead-zone (\texttt{cont == 2}).}
+    \label{fig:level0_single_track}
+\end{figure}
+
+\subsubsection{High-Level Supervisor: FSM and Planner (\texttt{monza\_fsm\_planner.m})}
+Operating on the $30\ \text{Hz}$ state estimate \texttt{est} before the Simulink ZOH (via \texttt{pietro\_controller\_step.m}), the Finite State Machine orchestrates seven states:
 \begin{enumerate}
-    \item \textbf{High-Level Supervisor (FSM and Reference Planner):} operates on the estimator output sampled at $T_s = 0.033\ \text{s}$ (accounting for the one-sample landing debounce via \texttt{cand\_piso}/\texttt{cand\_count} and implementing a dedicated stabilization state on Track~7). For tracks $1$--$6$, it schedules reference trajectories $(x_{\text{ref}}, \dot{x}_{\text{ref}})$ with controlled exit speeds $v_{\text{exit}}$ to prevent overshooting the lower track on Difficulty levels $3$--$4$ (in particular the $1.94\ \text{cm}$ margin at the Track~6 $\to$ Track~7 transition), and commands a reception tilt $u_{\text{catch}}$ during free fall.
-    \item \textbf{Low-Level Law (CLF / Artstein Inversion + Discrete Quasi-SMC):} defining the tracking error $e = x - x_{\text{ref}}$ and sliding surface $s = \dot{e} + \lambda e$ ($\lambda > 0$), exact input inversion maps the desired virtual input $w$ to the physical disk angle:
-    \begin{equation}
-        w = -\frac{1}{g}\left(\ddot{x}_{\text{ref}} - \lambda \dot{e} + \frac{c_v}{M}\dot{x} - K_{\text{lin}} s - K_{\text{rob}}\operatorname{sat}\!\left(\frac{s}{\Phi}\right)\right),
-        \qquad
-        u = \arcsin\bigl(w_{\text{sat}}(x)\bigr) - \phi(x),
-        \label{eq:fcl_law}
-    \end{equation}
-    where state-dependent clamping $w_{\text{sat}}(x) = \min\bigl(\max(w,\, \sin(\phi(x) - u_{\max})),\, \sin(\phi(x) + u_{\max})\bigr)$ ensures exact consistency with $|u| \le u_{\max} = \pi/4$ without saturation mismatch. An explicit ablation flag $K_{\text{rob}}$ enables direct comparison between pure CLF/feedback linearization ($K_{\text{rob}} = 0$) and robust CLF + Quasi-SMC ($K_{\text{rob}} > 0$) under OOD perturbations.
+    \item \texttt{WAIT\_LAUNCH}: commands initial break-free velocity on Track~1 when $|\dot{x}| < 0.01\ \text{m/s}$ and $x < -0.105\ \text{m}$.
+    \item \texttt{WALL\_PROTECT}: triggers immediate braking ($v_{\text{ref}} = 0.50\ \text{m/s}$ toward the open exit) if landing occurs within $d_{\text{wall}} < 0.065\ \text{m}$ of a closed wall with residual velocity toward it.
+    \item \texttt{CRUISE\_TRACK} \& \texttt{APPROACH\_EXIT}: regulates track speed from a difficulty-dependent cruise $v_{\text{cruise}} \in [0.15, 0.28]\ \text{m/s}$ down to a controlled exit speed $v_{\text{exit}} \in [0.065, 0.25]\ \text{m/s}$ over the final $d_{\text{approach}} = 0.09\ \text{m}$. In particular, on Difficulty~3--4 Track~6 $\to$ Track~7 ($x_{6,\text{left}} = -0.10800\ \text{m}$, $x_{7,\text{left}} = -0.12744\ \text{m}$, landing margin only $1.94\ \text{cm}$), $v_{\text{exit}}$ is scheduled to $0.065\ \text{m/s}$ to prevent overshooting Track~7.
+    \item \texttt{PRE\_EXIT\_CATCH} \& \texttt{FREE\_FALL\_CATCH}: because ballistic free fall lasts $\approx 0.10\ \text{s} < T_u = 0.33\ \text{s}$, \texttt{PRE\_EXIT\_CATCH} pre-applies the calibrated reception tilt $u_{\text{catch}} \in [-0.14, -0.13]\ \text{rad}$ (around the Track~7 center equilibrium $u_{\text{eq},7} = -\phi(-0.07649) = -0.0824\ \text{rad}$) when $d_{\text{exit}} \le 0.035\ \text{m}$ on Track~6 (Diff.~2--4), while \texttt{FREE\_FALL\_CATCH} holds $u_{\text{catch}}$ during detected free fall.
+    \item \texttt{LANDING\_DEBOUNCE}: exploits \texttt{est.cand\_piso}/\texttt{cand\_count} on the first sample after impact (when \texttt{in\_caduta} returns \texttt{false} while \texttt{piso} waits for $n_{\text{confirm}} = 2$), preventing spurious target-direction reversal.
+    \item \texttt{GOAL\_STABILIZE}: switches to position-mode CLF + Quasi-SMC on Track~7 around $x_{\text{center},7} = -0.07649\ \text{m}$ with a predictive Reference Governor ($x_{\text{pred}} = x + 0.22\dot{x}$) that shifts $x_{\text{ref}}$ inward by $\pm 0.035\ \text{m}$ if the coin approaches either boundary of $[-0.12744, -0.02554]\ \text{m}$.
 \end{enumerate}
 
-\subsection{Reinforcement Learning Controller (Lorenzo)}
-The data-driven controller (\texttt{controllers/lorenzo\_rl/}) formulates the full descent as a continuous-action Markov Decision Process (MDP) in MATLAB Reinforcement Learning Toolbox, wrapped around \texttt{shared/monza\_env\_step.m} with action repeat $10$ ($T_u = 0.33\ \text{s}$):
+Figure~\ref{fig:clf_simulink_2d} depicts the resulting closed-loop 2D trajectories in Simulink (\texttt{Monza\_fcl\_simulink.slx}) across all four difficulty levels.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/simulink_closed_loop.png}
+    \caption{Closed-loop 2D trajectories of CLF + Quasi-SMC in Simulink (\texttt{Monza\_fcl\_simulink.slx} with \texttt{TFM\_SIMULACI\_N1\_fixed.slx} and causal $0.033\ \text{s}$ \texttt{Unit Delay}) across Difficulty levels $1$--$4$: all four runs complete Tracks $1 \to 7$ and stop inside the green Track~7 target window. Apparent upward/sideways kinks during free fall occur because \texttt{TFM\_SIMULACI\_N1\_fixed.slx} outputs inertial coordinates $[x_o, y_o]$ on the \texttt{Pose Referencial} port while \texttt{cont == 1}.}
+    \label{fig:clf_simulink_2d}
+\end{figure}
+
+\subsection{Intelligent Data-Driven Controller: Soft Actor-Critic RL (Lorenzo Montineri)}
+The data-driven controller (\texttt{controllers/lorenzo\_rl/}) formulates the full multi-track descent as a continuous-action Markov Decision Process (MDP) in MATLAB Reinforcement Learning Toolbox (\texttt{MonzaRLEnv.m}), stepping \texttt{shared/monza\_env\_step.m} at $T_u = 0.33\ \text{s}$ while updating \texttt{shared/monza\_state\_estimator.m} internally at every $T_s = 0.033\ \text{s}$ substep for parity with Simulink.
+
+\subsubsection{Observation Space, Action Mapping, and Reward Shaping}
+To enforce informational parity with the analytical controller, \texttt{monza\_rl\_build\_obs.m} constructs an identical $10$-dimensional normalized observation vector shared between training and deployment:
+\begin{equation}
+    o_k = \operatorname{clip}\!\left(\left[
+        \frac{x}{0.22},\;
+        \frac{\dot{x}}{0.80},\;
+        \frac{\dot{y}}{1.00},\;
+        \frac{\text{dist\_exit}}{0.35},\;
+        \frac{\text{dist\_wall}}{0.35},\;
+        \text{dir\_target},\;
+        \frac{\text{piso} - 1}{6},\;
+        \mathbb{I}(\text{in\_caduta}),\;
+        \frac{u_{k-1}}{u_{\max}},\;
+        \frac{\text{dificultad} - 1}{3}
+    \right]^T,\; -2,\; 2\right).
+\end{equation}
+Including $o_9 = u_{k-1}/u_{\max}$ preserves the Markov property under command-smoothness penalties. The actor outputs $a_k \in [-1, 1]$, mapped directly to $u_k = a_k u_{\max}$.
+
+After an initial pilot run (v1) converged to a safe stalling local minimum on $\texttt{cont} = 100$, the reward function (\texttt{monza\_rl\_config.m}, v2) was calibrated using Potential-Based Shaping \cite{ng1999} so that stalling until timeout ($-40$ terminal plus accumulated step and stall penalties) is strictly worse than attempting a launch ($-20$ crash):
+\begin{equation}
+    R_k = r_{\text{prog},k} + r_{\text{floor},k} + r_{\text{term},k} + r_{\text{time}} + r_{\text{stall},k} - w_u \left(\frac{u_k}{u_{\max}}\right)^2 - w_{du}\left(\frac{u_k - u_{k-1}}{u_{\max}}\right)^2,
+\end{equation}
+where on Tracks $1$--$6$ $r_{\text{prog},k} = \operatorname{clip}\bigl(40\,\Delta d_{\text{exit}},\, -10,\, 10\bigr)$ and on Track~7 $r_{\text{prog},k} = 2.0\exp\bigl(-\frac{(x - x_{\text{center},7})^2}{2(0.03)^2}\bigr) - 1.0|\dot{x}|$; discrete floor-crossing bonuses grant $r_{\text{floor}} = +25$ per track; terminal rewards are $r_{\text{goal}} = +150$, $r_{\text{crash}} = -20$, and $r_{\text{timeout}} = -40$ (at $36$ training steps $= 11.88\ \text{s}$, $61$ steps $= 20\ \text{s}$ in evaluation); step/stall penalties are $r_{\text{time}} = -0.30$ and $r_{\text{stall}} = -0.50$ (for $|\dot{x}| < 0.01\ \text{m/s}$ on Tracks $1$--$6$); and effort/smoothness weights are $w_u = 0.05$ and $w_{du} = 0.15$.
+
+\subsubsection{SAC Architecture, Curriculum Learning, and Simulink Delay Fine-Tuning}
+In \texttt{train\_monza\_sac.m}, the Soft Actor-Critic (SAC) agent \cite{haarnoja2018} employs two hidden layers of $128 \times 128$ ReLU units for both the stochastic Gaussian Actor (mean + softplus std) and dual Critics $Q_1, Q_2$, with $\gamma = 0.99$, replay buffer $10^5$, mini-batch $128$, target smoothing $5\times 10^{-3}$, initial entropy weight $0.2$ (target entropy $-1.0$), \texttt{LearningFrequency = 1}, and delayed policy updates \texttt{PolicyUpdateFrequency = 2} \cite{fujimoto2018}.
+
+Training ran on CPU ($16$ cores) over \textbf{$1908$ total episodes ($\approx 153.7\ \text{min}$)} following a four-stage Curriculum Learning schedule with anti-forgetting difficulty mixtures (Figure~\ref{fig:rl_training}):
 \begin{itemize}
-    \item \textbf{Policy and Observation Space:} continuous actor-critic policy (SAC or TD3) receiving anti-cheating engineered features from \texttt{shared/monza\_state\_estimator.m} ($x$, $\dot{x}$, \texttt{piso}, \texttt{dist\_exit}, \texttt{in\_caduta}, $u_{k-1}$, and \texttt{dificultad}) to guarantee informational parity with the model-based FSM.
-    \item \textbf{Reward Shaping:} dense progress reward toward the active track exit, discrete bonuses for each successful track transition and Track~7 stabilization, crash penalty, and a quadratic smoothness penalty on $|u_k - u_{k-1}|$ to suppress actuator jitter.
-    \item \textbf{Curriculum Learning and Domain Randomization:} progressive training across $\text{Diff.\ } 1 \to 2 \to 3 \to 4$ followed by a multi-difficulty mixture, combined with mild domain randomization on $c_v$ and $V_0$ to improve zero-shot OOD generalization.
+    \item \textbf{Stage 1 (Diff.~1, no DR, $500$ ep):} reached $\text{AvgReward} = 204.5$ ($\max = 319.6$), solving Diff.~1 deterministically in $3.89\ \text{s}$.
+    \item \textbf{Stage 2 (Diff.~1--2, probs $[0.30, 0.70]$, no DR, $46$ ep):} converged in $52.9\ \text{s}$ ($\text{AvgReward} = 273.8$).
+    \item \textbf{Stage 3 (Diff.~1--3, probs $[0.15, 0.25, 0.60]$ + mild DR, $653 + 65$ ep):} mild Domain Randomization ($c_v \in [0.85, 1.15]$, $V_0 \in [0.90, 1.10]$, $\sigma_{\text{noise}} = 1\ \text{mm}$, strictly narrower than Phase~4 OOD tests) and stop criterion $\text{AvgReward} \ge 295$ over a $50$-episode window; the $65$-episode refinement raised $\text{AvgReward}$ to $298.2$ and solved all Diff.~1--3 deterministically ($3.60 / 4.79 / 5.71\ \text{s}$).
+    \item \textbf{Stage 4 (Diff.~1--4, probs $[0.10, 0.15, 0.25, 0.50]$, $187 + 300 + 157$ ep):} an initial soft fine-tuning pass at $0\ \text{ms}$ ($\text{lr} = 5\times 10^{-5}$, $187$ ep, $\text{AvgReward} = 292.3$) was followed by \textit{Option~2} delay-alignment fine-tuning ($300$ ep recovering from the empty replay buffer on checkpoint reload plus $157$ polish ep, $\text{AvgReward} = 292.4$, $\max = 351.6$) mixing $50\%$ nominal $0\ \text{ms}$ and $50\%$ $1$-sample ($33\ \text{ms}$) sensor delay to match the causal \texttt{Unit Delay} required by Simulink \texttt{ModelReference}. Frozen standalone actor export (\texttt{monza\_sac\_weights.mat}) matched the MATLAB \texttt{rlSACAgent} object within $2.36\times 10^{-7}\ \text{rad}$.
 \end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/rl_training_curves.png}
+    \caption{SAC curriculum learning curves reconstructed from \texttt{controllers/lorenzo\_rl/results/train\_history.mat} ($1908$ total episodes across $7$ runs, $\approx 153.7\ \text{min}$ CPU). Shaded bands denote curriculum stages; the transient dip at episode $1452$ corresponds to activating the $50\%\ 33\ \text{ms}$ sensor delay with an empty replay buffer upon checkpoint reload.}
+    \label{fig:rl_training}
+\end{figure}
+
+Figure~\ref{fig:rl_nominal_all} displays the deterministic trajectories and $3\ \text{Hz}$ ZOH actions of the exported SAC policy across all four difficulty levels. Notice the aggressive \textit{bang-brake} strategy ($28.7^\circ$--$41.3^\circ$) induced by the time penalty $r_{\text{time}} = -0.30/\text{step}$. On Difficulty~4, a brief Track~5--6 hesitation increases nominal $0\ \text{ms}$ completion time to $9.08\ \text{s}$, whereas in Simulink ($33\ \text{ms}$ sensor delay, Section~6.3) a slightly different ZOH phase avoids that hesitation and completes in $6.96\ \text{s}$---illustrating the phase sensitivity of hybrid systems under $3\ \text{Hz}$ sampling.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/nominal_all_diffs.png}
+    \caption{Exported SAC policy (\texttt{monza\_sac\_weights.mat}) nominal rollouts across Difficulty levels $1$--$4$ (\texttt{shared/run\_benchmark.m}): (top) horizontal position $x_{\text{ref}}(t)$ and true track index; (bottom) $3\ \text{Hz}$ ZOH disk tilt $u_k$ remaining strictly inside $\pm 45^\circ$ ($3.89\text{--}9.08\ \text{s}$ completion).}
+    \label{fig:rl_nominal_all}
+\end{figure}

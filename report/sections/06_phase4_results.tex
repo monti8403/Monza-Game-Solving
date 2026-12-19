@@ -3,17 +3,171 @@
 % =========================================================================
 
 \subsection{Common Benchmarking Protocol}
-As established in \texttt{INTERFACES.md}, both controllers (\texttt{pietro\_fcl} and \texttt{lorenzo\_rl}, together with the ablation $K_{\text{rob}} = 0$ vs.\ $K_{\text{rob}} > 0$) will be evaluated across all four difficulty levels ($\texttt{DIFICULTAD} \in \{1,2,3,4\}$) using six shared metrics:
+Following \texttt{INTERFACES.md}, all controllers are evaluated head-to-head in \texttt{shared/run\_benchmark.m} with identical metrics, common random seeds (\texttt{1000*dif + s} for measurement noise), and identical Simulink causal loop structures across three variants:
 \begin{enumerate}
-    \item \textbf{Success Rate} and highest track reached per difficulty level.
-    \item \textbf{Total Completion Time} $T_{\text{tot}}$ ($\text{s}$, speed criterion).
-    \item \textbf{Control Effort and Smoothness:} $\max|u|$, $\operatorname{RMS}(u)$, and control jitter $\frac{1}{T_s}\sum_k |u_k - u_{k-1}|$.
-    \item \textbf{Sim-to-Sim Transfer Gap:} discrepancy between \texttt{shared/monza\_env\_step.m} (\texttt{simulink\_match}) and \texttt{official\_sim/Monza\_simulacion.slx} (accounting explicitly for the documented Track~6/7 and R2025b \texttt{solver.m} defects when interpreting Simulink stops).
-    \item \textbf{Zero-Shot OOD Robustness} (without retuning or retraining): parametric shifts $c_v \pm 30\%$ and $V_0 \pm 20\%$ on the fast simulator, plus Gaussian measurement noise on \texttt{Pose Referencial} and a $1$-sample ($33\ \text{ms}$) feedback delay on Simulink.
-    \item \textbf{Course Critical Checklist:} disturbance rejection, noise immunity, parameter sensitivity, absence of limit cycles, formal stability guarantees, and suitability for safety-critical systems.
+    \item \textbf{Pure CLF ($K_{\text{rob}} = 0.0$):} analytical feedback inversion baseline without sliding-mode robustness.
+    \item \textbf{CLF + Quasi-SMC ($K_{\text{rob}} = 0.55$):} full analytical model-based controller with boundary layer $\Phi = 0.25\ \text{m/s}$ and FSM supervisor.
+    \item \textbf{RL SAC ($128 \times 128$):} exported Soft Actor-Critic policy (\texttt{monza\_sac\_weights.mat}).
+\end{enumerate}
+Both closed-loop Simulink models (\texttt{Monza\_fcl\_simulink.slx} and \texttt{Monza\_rl\_simulink\_fixed.slx}) connect the controller to the \texttt{ModelReference} plant (\texttt{shared/sim\_fixed/TFM\_SIMULACI\_N1\_fixed.slx}, introduced in Section~3.2) through a causal $1$-sample \texttt{Unit Delay} ($T_s = 0.033\ \text{s}$) in feedback to break algebraic loops.
+
+\subsection{Nominal Performance (\texttt{0 ms}, \texttt{shared/monza\_env\_step.m})}
+Table~\ref{tab:bench_nominal} and Figure~\ref{fig:bench_nominal} report the nominal benchmark results on \texttt{shared/monza\_env\_step.m} (\texttt{simulink\_match}, \texttt{fix\_piso67\_bugs = true}) across Difficulty levels $1$--$4$. Control smoothness is quantified both by the integral interface metric $\text{Jitter} = \frac{1}{T_s}\sum_k |u_k - u_{k-1}|$ (which accumulates with episode duration) and by the time-normalized total variation rate $\text{TV}_{\text{rate}} = \frac{1}{T_{\text{tot}}}\sum_k |u_k - u_{k-1}|$ (which allows a duration-independent comparison across controllers).
+
+\begin{table}[H]
+    \centering
+    \caption{Nominal benchmark (\texttt{0 ms}, \texttt{shared/monza\_env\_step.m}) from \texttt{shared/run\_benchmark.m}.}
+    \label{tab:bench_nominal}
+    \begin{tabular}{@{}llcccccc@{}}
+        \toprule
+        \textbf{Diff.} & \textbf{Controller} & \textbf{Outcome} & \textbf{Max Track} & $T_{\text{tot}}$ [s] & $\max|u|$ [$^\circ$] & $\mathrm{RMS}(u)$ [$^\circ$] & $\text{Jitter} / \text{TV}_{\text{rate}}$ [rad/s] \\
+        \midrule
+        D1 & Pure CLF ($K=0$)   & \texttt{CRASH@P7} & 7 & 6.34  & 11.0 & 7.3  & 55.67 / 0.29 \\
+        D1 & CLF + Quasi-SMC    & \texttt{GOAL}     & 7 & 5.84  & 14.3 & 8.8  & 76.47 / 0.43 \\
+        D1 & RL SAC ($128\times128$) & \texttt{GOAL} & 7 & \textbf{3.89} & 33.6 & 14.3 & 104.03 / 0.88 \\
+        \midrule
+        D2 & Pure CLF ($K=0$)   & \texttt{GOAL}     & 7 & 9.83  & 12.7 & 7.9  & 71.23 / 0.24 \\
+        D2 & CLF + Quasi-SMC    & \texttt{GOAL}     & 7 & 6.86  & 16.0 & 8.6  & 82.05 / 0.39 \\
+        D2 & RL SAC ($128\times128$) & \texttt{GOAL} & 7 & \textbf{4.46} & 28.7 & 16.8 & 146.86 / 1.09 \\
+        \midrule
+        D3 & Pure CLF ($K=0$)   & \texttt{GOAL}     & 7 & 11.12 & 19.3 & 8.7  & 92.71 / 0.28 \\
+        D3 & CLF + Quasi-SMC    & \texttt{GOAL}     & 7 & 10.23 & 18.0 & 8.4  & 101.93 / 0.33 \\
+        D3 & RL SAC ($128\times128$) & \texttt{GOAL} & 7 & \textbf{6.07} & 41.3 & 17.8 & 158.49 / 0.86 \\
+        \midrule
+        D4 & Pure CLF ($K=0$)   & \texttt{GOAL}     & 7 & 12.41 & 19.4 & 9.1  & 104.54 / 0.28 \\
+        D4 & CLF + Quasi-SMC    & \texttt{GOAL}     & 7 & 12.11 & 16.6 & 8.4  & 97.89 / 0.27 \\
+        D4 & RL SAC ($128\times128$) & \texttt{GOAL} & 7 & \textbf{9.08} & 31.8 & 14.6 & 165.32 / 0.60 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/benchmark_nominal_compare.png}
+    \caption{Nominal $0\ \text{ms}$ comparison across Difficulty levels $1$--$4$ (\texttt{shared/run\_benchmark.m}): completion time $T_{\text{tot}}$, peak tilt $\max|u|$, $\mathrm{RMS}(u)$, and time-normalized control variation rate $\mathrm{TV}_{\text{rate}}$.}
+    \label{fig:bench_nominal}
+\end{figure}
+
+A clear performance--effort trade-off emerges:
+\begin{itemize}
+    \item Pure CLF ($K_{\text{rob}} = 0$) lacks sufficient damping authority on the fast Track~6$\to$7 transition in Difficulty~1 (\texttt{CRASH@P7} at $6.34\ \text{s}$), confirming the necessity of the Quasi-SMC term ($4/4$ \texttt{GOAL} with $K_{\text{rob}} = 0.55$).
+    \item \textbf{RL SAC achieves the shortest completion times on every level} ($3.89\text{--}9.08\ \text{s}$, $25\%$--$41\%$ faster than CLF + Quasi-SMC), decisively winning on the \textit{Velocidad} criterion.
+    \item Conversely, \textbf{CLF + Quasi-SMC uses approximately half the actuation effort and variation rate} ($\max|u| \le 18.0^\circ$ vs.\ $41.3^\circ$, $\mathrm{RMS}(u) \le 8.8^\circ$ vs.\ $17.8^\circ$, $\mathrm{TV}_{\text{rate}} \le 0.43\ \text{rad/s}$ vs.\ $1.09\ \text{rad/s}$).
+\end{itemize}
+
+\subsection{Simulink Closed-Loop Results, Before vs.\ After Fix, and Sim-to-Sim Gap}
+Table~\ref{tab:bench_simulink} and Figure~\ref{fig:bench_simulink} summarize closed-loop execution on \texttt{shared/sim\_fixed/TFM\_SIMULACI\_N1\_fixed.slx} with the causal $0.033\ \text{s}$ \texttt{Unit Delay}.
+
+\begin{table}[H]
+    \centering
+    \caption{Closed-loop Simulink benchmark (\texttt{TFM\_SIMULACI\_N1\_fixed.slx}, \texttt{Unit Delay 0.033 s}).}
+    \label{tab:bench_simulink}
+    \begin{tabular}{@{}llcccccc@{}}
+        \toprule
+        \textbf{Diff.} & \textbf{Controller} & \textbf{Outcome} & $T_{\text{tot}}$ [s] & $x_{\text{end}}$ [m] & $\max|u|$ [$^\circ$] & $\mathrm{RMS}(u)$ [$^\circ$] & $\text{Jitter} / \text{TV}_{\text{rate}}$ [rad/s] \\
+        \midrule
+        D1 & Pure CLF ($K=0$)   & \texttt{GOAL}     & 7.29  & $-0.1252$ & 11.8 & 8.3  & 70.11 / 0.32 \\
+        D1 & CLF + Quasi-SMC    & \texttt{GOAL}     & 6.47  & $-0.1210$ & 14.3 & 9.9  & 84.09 / 0.43 \\
+        D1 & RL SAC ($128\times128$) & \texttt{GOAL} & \textbf{4.19} & $-0.1188$ & 32.2 & 13.8 & 103.17 / 0.81 \\
+        \midrule
+        D2 & Pure CLF ($K=0$)   & \texttt{GOAL}     & 9.47  & $-0.1060$ & 13.6 & 9.1  & 78.68 / 0.27 \\
+        D2 & CLF + Quasi-SMC    & \texttt{GOAL}     & 6.73  & $-0.0264$ & 18.2 & 9.5  & 94.64 / 0.46 \\
+        D2 & RL SAC ($128\times128$) & \texttt{GOAL} & \textbf{5.81} & $-0.0450$ & 27.2 & 16.1 & 152.47 / 0.87 \\
+        \midrule
+        D3 & Pure CLF ($K=0$)   & \texttt{GOAL}     & 11.68 & $-0.0966$ & 19.4 & 9.1  & 90.12 / 0.25 \\
+        D3 & CLF + Quasi-SMC    & \texttt{GOAL}     & 9.74  & $-0.0671$ & 21.9 & 8.7  & 93.02 / 0.32 \\
+        D3 & RL SAC ($128\times128$) & \texttt{GOAL} & \textbf{6.11} & $-0.0619$ & 40.6 & 18.6 & 156.91 / 0.85 \\
+        \midrule
+        D4 & Pure CLF ($K=0$)   & \texttt{CRASH@P6} & 9.60  & $+0.1661$ & 19.9 & 10.6 & 97.93 / 0.34 \\
+        D4 & CLF + Quasi-SMC    & \texttt{GOAL}     & 11.05 & $-0.0723$ & 22.2 & 9.5  & 111.54 / 0.33 \\
+        D4 & RL SAC ($128\times128$) & \texttt{GOAL} & \textbf{6.96} & $-0.0508$ & 32.9 & 16.2 & 162.88 / 0.77 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/benchmark_simulink_compare.png}
+    \caption{Closed-loop Simulink trajectories $x_{\text{ref}}(t)$ and $3\ \text{Hz}$ ZOH inputs $u_k(t)$ on \texttt{TFM\_SIMULACI\_N1\_fixed.slx} (\texttt{Unit Delay 0.033 s}) comparing CLF + Quasi-SMC and RL SAC across Difficulty levels $1$--$4$.}
+    \label{fig:bench_simulink}
+\end{figure}
+
+\paragraph{Explicit Before (\texttt{official\_sim}) vs.\ After (\texttt{sim\_fixed}) Comparison.}
+In accordance with the instructor's approval condition for patching the plant copy, Table~\ref{tab:before_after_slx} compares closed-loop execution on the unmodified \texttt{official\_sim/TFM\_SIMULACI\_N1.slx} (\textit{Before}) against \texttt{shared/sim\_fixed/TFM\_SIMULACI\_N1\_fixed.slx} (\textit{After}).
+
+\begin{table}[H]
+    \centering
+    \caption{Closed-loop Simulink comparison: \textit{Before} (\texttt{official\_sim/TFM\_SIMULACI\_N1.slx}) vs.\ \textit{After} (\texttt{shared/sim\_fixed/TFM\_SIMULACI\_N1\_fixed.slx}).}
+    \label{tab:before_after_slx}
+    \begin{tabular}{@{}llcccc@{}}
+        \toprule
+        \textbf{Diff.} & \textbf{Controller} & \textbf{Before (official)} & $T_{\text{before}}$ [s] ($n_{p7}$) & \textbf{After (\texttt{sim\_fixed})} & $T_{\text{after}}$ [s] ($n_{p7}$) \\
+        \midrule
+        D1 & CLF + Quasi-SMC & \texttt{STOP@P7} & 5.68 (1) & \texttt{GOAL} & 6.47 (13) \\
+        D1 & RL SAC          & \texttt{STOP@P7} & 3.80 (1) & \texttt{GOAL} & 4.19 (11) \\
+        \midrule
+        D2 & CLF + Quasi-SMC & \texttt{STOP@P7} & 6.63 (1) & \texttt{GOAL} & 6.73 (16) \\
+        D2 & RL SAC          & \texttt{STOP@P7} & 4.36 (1) & \texttt{GOAL} & 5.81 (29) \\
+        \midrule
+        D3 & CLF + Quasi-SMC & \texttt{STOP@P7} & 8.61 (1) & \texttt{GOAL} & 9.74 (15) \\
+        D3 & RL SAC          & \texttt{STOP@P7} & 4.75 (1) & \texttt{GOAL} & 6.11 (27) \\
+        \midrule
+        D4 & CLF + Quasi-SMC & \texttt{STOP@P7} & 9.74 (1) & \texttt{GOAL} & 11.05 (16) \\
+        D4 & RL SAC          & \texttt{STOP@P7} & 5.91 (1) & \texttt{GOAL} & 6.96 (21) \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Two key technical observations explain Table~\ref{tab:before_after_slx}:
+\begin{enumerate}
+    \item \textbf{Why \textit{Before} runs are shorter:} in the unmodified official model, the R2025b root-ordering bug and the \texttt{case 6} $+0.16\ \text{m}$ defect caused premature mid-air track snapping after only $2$ samples ($66\ \text{ms}$), and the inverted \texttt{case 7} inequality halted Simulink immediately at the first Track~7 sample ($n_{p7} = 1$). On \texttt{sim\_fixed}, free fall follows physical timing ($\approx 100\ \text{ms}$) and both controllers achieve full \textbf{4/4 GOAL} with active Track~7 stabilization ($n_{p7} = 11\text{--}29$ samples; e.g., on D4 CLF + Quasi-SMC settles at $x_{\text{end}} = -0.0723\ \text{m}$, $4.2\ \text{mm}$ from the window center $-0.0765\ \text{m}$, while pure CLF crashes on Track~6 at $+0.1661\ \text{m}$).
+    \item \textbf{Track~7 stop-criterion margin (forensic check):} all $8$ \texttt{GOAL} runs satisfy $x_o \in [x_{7i}, x_{7d}]$ at termination. However, on D2 CLF + Quasi-SMC triggers \texttt{GOAL} at $x_{\text{end}} = -0.0264\ \text{m}$ (only $0.86\ \text{mm}$ inside the right boundary $-0.02554\ \text{m}$) because $|\dot{x}|$ crossed below $0.05\ \text{m/s}$ just as $n_{p7} = 16 \ge 10$ before turning back toward center; the next sample ($+33\ \text{ms}$) would have exited by $\approx 0.3\ \text{mm}$. This motivates adopting a stricter central settling band in future benchmarks (Section~7).
 \end{enumerate}
 
-\subsection{Current Experimental Status and Baseline Verification}
-At the current milestone, Phases~1 and~2 and the shared simulation/estimation infrastructure have been completed and verified in MATLAB (\texttt{shared/run\_phase2\_identification.m} and \texttt{shared/validate\_sim.m}). In particular, Test~5 of \texttt{shared/validate\_sim.m} confirmed end-to-end closed-loop feasibility from Track~1 to Track~7 on Difficulty~1 using only official outputs through \texttt{shared/monza\_state\_estimator.m}, achieving \texttt{reason = 'goal'} in $T_{\text{tot}} = 7.76\ \text{s}$ with \texttt{fix\_piso67\_bugs = true}.
+Forensic sample-by-sample Sim-to-Sim trajectory discrepancies between \texttt{monza\_env\_step.m} and Simulink remain at floating-point tolerance: $\le 1.62\times 10^{-11}\ \text{m}$ for CLF + Quasi-SMC and $1.73\times 10^{-18}\text{--}1.92\times 10^{-12}\ \text{m}$ for RL SAC. Note also that enabling the optional extra \texttt{RL\_DELAY\_ON = 1} switch in \texttt{Monza\_rl\_simulink\_fixed.slx} stacks a \textit{second} $33\ \text{ms}$ delay on top of the causal feedback \texttt{Unit Delay} (combined $66\ \text{ms} + 2\ \text{mm}$ noise stress test), which fails $4/4$ on Tracks~2--4 consistent with the isolated $66\ \text{ms}$ OOD degradation below.
 
-Head-to-head comparative tables and closed-loop trajectories for the final analytical controller (\texttt{pietro\_fcl}) and RL agent (\texttt{lorenzo\_rl}) across Difficulty levels $1$--$4$ and OOD scenarios will be populated here once both controller branches are completed and benchmarked.
+\subsection{Zero-Shot OOD Robustness and Exact Physics Mismatch}
+Table~\ref{tab:bench_ood} and Figure~\ref{fig:bench_ood} evaluate zero-shot generalization (no retuning and no retraining) over $9$ perturbation and structural-mismatch scenarios across all $4$ difficulty levels ($36$ cells total per controller):
+\begin{itemize}
+    \item \textbf{Parametric variations:} $c_v \pm 30\%$ and $V_0 \pm 20\%$ (strictly outside the RL training DR bounds of $\pm 15\%$ and $\pm 10\%$).
+    \item \textbf{Sensor noise and actuation delays:} $\sigma = 2\ \text{mm}$ Gaussian noise on \texttt{Pose Referencial} ($10$ shared seeds per difficulty) and $1$-/$2$-sample actuation delays ($33\ \text{ms}$ and $66\ \text{ms}$).
+    \item \textbf{Structural physics mismatch:} full Euler--Lagrange + RK4 mode (\texttt{physics\_exact}) for both sliding ($\kappa = 1.0$) and rolling-disk ($\kappa = 1.5$) models.
+\end{itemize}
+
+\begin{table}[H]
+    \centering
+    \caption{Unified zero-shot OOD and \texttt{physics\_exact} robustness matrix ($36$ cells, shared seeds).}
+    \label{tab:bench_ood}
+    \begin{tabular}{@{}lccc@{}}
+        \toprule
+        \textbf{OOD Scenario} & \textbf{Pure CLF ($K=0$)} & \textbf{CLF + Quasi-SMC} & \textbf{RL SAC ($128\times128$)} \\
+        \midrule
+        $c_v -30\%$                                  & $1/4$              & $1/4$                    & $\mathbf{3/4}$ \\
+        $c_v +30\%$                                  & $3/4$              & $\mathbf{4/4}$           & $2/4$ \\
+        $V_0 -20\%$                                  & $3/4$              & $\mathbf{4/4}$           & $\mathbf{4/4}$ \\
+        $V_0 +20\%$                                  & $3/4$              & $\mathbf{4/4}$           & $\mathbf{4/4}$ \\
+        Noise $2\ \text{mm}$ ($10$ seeds)            & $70.0\%\ (28/40)$  & $\mathbf{97.5\%\ (39/40)}$ & $\mathbf{97.5\%\ (39/40)}$ \\
+        Delay $33\ \text{ms}$ (actuation)            & $3/4$              & $\mathbf{4/4}$           & $\mathbf{4/4}$ \\
+        Delay $66\ \text{ms}$ (actuation)            & $0/4$              & $1/4$                    & $1/4$ \\
+        EL RK4 (\texttt{physics\_exact}, $\kappa=1.0$) & $1/4$            & $\mathbf{2/4}$           & $1/4$ \\
+        EL RK4 (\texttt{physics\_exact}, $\kappa=1.5$) & $1/4$            & $\mathbf{2/4}$           & $1/4$ \\
+        \midrule
+        \textbf{Full-pass cells (100\%, of 36)}      & $15/36$            & $\mathbf{25/36}$         & $23/36$ \\
+        \textbf{Mean cell success rate (36 cells)}   & $49.4\%$           & $\mathbf{71.9\%}$        & $66.4\%$ \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/benchmark_ood_compare.png}
+    \caption{Zero-shot OOD and exact-physics robustness heatmaps across $9$ scenarios $\times$ $4$ difficulty levels (\texttt{shared/run\_benchmark.m}) using a continuous color scale to distinguish partial noise rates ($30\%$, $70\%$, $90\%$) from full pass ($100\%$) and failure ($0\%$).}
+    \label{fig:bench_ood}
+\end{figure}
+
+Three clear physical mechanisms explain the OOD matrix:
+\begin{itemize}
+    \item \textbf{Ablation ($K_{\text{rob}} = 0$ vs.\ $0.55$):} adding the continuous Quasi-SMC term raises full-pass cells from $15/36$ to $25/36$ (mean rate $49.4\% \to 71.9\%$) and sensor-noise reliability from $70.0\%$ to $97.5\%$, outperforming RL SAC overall ($23/36$ full-pass, $66.4\%$ mean).
+    \item \textbf{Complementary damping sensitivity ($c_v +30\%$ vs.\ $-30\%$):} under higher damping ($c_v +30\%$) or unmodeled Euler--Lagrange inertia/curvature (\texttt{physics\_exact}), CLF + Quasi-SMC compensates explicitly via $K_{\text{rob}}$ and holds the scheduled exit speed ($4/4$ and $4/8$ vs.\ $2/4$ and $2/8$ for RL SAC). Conversely, under lower damping ($c_v -30\%$) the coin carries excess momentum into landing: fixed moderate reception tilts ($u_{\text{catch}} \in [7^\circ, 12^\circ]$) fail on $3/4$ levels for CLF + Quasi-SMC, whereas RL SAC's higher-amplitude braking ($30^\circ$--$40^\circ$) recovers $3/4$.
+    \item \textbf{Shared $66\ \text{ms}$ delay cliff:} both architectures achieve $97.5\%$ ($39/40$) at $\sigma = 2\ \text{mm}$ noise and $4/4$ at $33\ \text{ms}$ actuation delay, but both drop to $1/4$ at $66\ \text{ms}$ delay---which represents $20\%$ of the $0.33\ \text{s}$ ZOH period and roughly two-thirds of a free-fall transition ($\approx 100\ \text{ms}$). Note also that CLF + Quasi-SMC failures on D1 stem primarily from the tight final Track~6$\to$7 landing offset ($x_{6,\text{left}} = 0.000\ \text{m}$ vs.\ Track~7 window $[-0.12744, -0.02554]\ \text{m}$), where small shifts in exit speed miss the receiving track.
+\end{itemize}

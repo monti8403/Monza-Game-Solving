@@ -1,37 +1,61 @@
 % =========================================================================
 \section{Nonlinear Dynamical Analysis}
 % =========================================================================
-Before synthesizing the closed-loop controllers, the continuous-time track dynamics \eqref{eq:sim_simplified} (and their exact counterpart \eqref{eq:el_exact}) are analyzed in state-space form with $z_1 = x$ and $z_2 = \dot{x}$:
+Before synthesizing the closed-loop controllers, the continuous-time track dynamics \eqref{eq:sim_simplified} (and their exact Euler--Lagrange counterpart \eqref{eq:el_exact}) are analyzed using classical nonlinear systems tools \cite{khalil2002,slotine1991} in state-space form with $z_1 = x$ and $z_2 = \dot{x}$:
 \begin{equation}
-    \dot{z}_1 = z_2, \qquad \dot{z}_2 = -g \sin\bigl(\arctan(-2a z_1) + u\bigr) - \frac{c_v}{M} z_2.
+    \dot{z}_1 = z_2, \qquad \dot{z}_2 = -g \sin\bigl(\arctan(-2a z_1) + u\bigr) - \frac{c_v}{M} z_2,
     \label{eq:state_space}
 \end{equation}
+where $2a = 1.08\ \text{m}^{-1}$, $g = 9.8\ \text{m/s}^2$, and $\gamma = c_v/M = 3.185714\ \text{s}^{-1}$ (implemented and verified numerically in \texttt{controllers/pietro\_fcl/run\_nonlinear\_analysis.m}).
 
 \subsection{Classification of Nonlinearities}
 The Monza plant exhibits both smooth and hard (discontinuous) nonlinearities:
 \begin{itemize}
-    \item \textbf{Smooth geometric and actuation nonlinearities:} the non-affine trigonometric coupling $-\sin(\arctan(-2a x) + u)$, the curvature metric $\sqrt{1 + 4a^2 x^2}$, and the quadratic centrifugal term $-\frac{4a^2 x}{1+4a^2 x^2}\dot{x}^2$ in \eqref{eq:el_exact}.
-    \item \textbf{Hard/discontinuous nonlinearities:} Coulomb static friction dead-zone ($\texttt{cont} = 2$ with hysteresis thresholds $0.01$ and $0.02\ \text{rad}$), actuator saturation $|u| \le u_{\max} = \pi/4$, hybrid state resets at track release and inelastic impact, and discrete Zero-Order Hold sampling at $T_u = 0.33\ \text{s}$.
+    \item \textbf{Smooth geometric and actuation nonlinearities:} the non-affine trigonometric coupling $-\sin(\arctan(-1.08 x) + u)$, the arc-length metric $\sqrt{1 + 4a^2 x^2}$, and the quadratic Christoffel centrifugal term $-\frac{4a^2 x}{1+4a^2 x^2}\dot{x}^2$ in \eqref{eq:el_exact}.
+    \item \textbf{Hard/discontinuous nonlinearities:} Coulomb static friction dead-zone ($\texttt{cont} = 2$ with hysteresis thresholds $0.01\ \text{rad}$ lock-in and $0.02\ \text{rad}$ break-free), symmetric actuator saturation $|u| \le u_{\max} = \pi/4\ \text{rad}$ ($\pm 45^\circ$), hybrid state resets at track release and inelastic impact, and discrete Zero-Order Hold (ZOH) sampling at $T_u = 0.33\ \text{s}$ ($3.03\ \text{Hz}$).
 \end{itemize}
 
 \subsection{Equilibria, Linearization, and Hartman--Grobman Characterization}
 For a constant horizontal disk ($u = 0$), setting $\dot{z}_1 = \dot{z}_2 = 0$ in \eqref{eq:state_space} yields the unique equilibrium at the parabola vertex $z^* = (0, 0)^T$. The Jacobian matrix evaluated at $z^*$ is:
 \begin{equation}
     A = \left.\frac{\partial f}{\partial z}\right|_{z^* = 0,\, u=0}
-      = \begin{bmatrix} 0 & 1 \\ 2 a g & -c_v / M \end{bmatrix},
-    \qquad \det(A) = -2 a g < 0.
+      = \begin{bmatrix} 0 & 1 \\ 2 a g & -c_v / M \end{bmatrix}
+      = \begin{bmatrix} 0 & 1 \\ 10.5840 & -3.1857 \end{bmatrix},
+    \qquad \det(A) = -2 a g = -10.5840 < 0.
 \end{equation}
-Because $\det(A) < 0$, the eigenvalues $\lambda_{1,2} = \frac{1}{2}\bigl(-(c_v/M) \pm \sqrt{(c_v/M)^2 + 8ag}\bigr)$ are strictly real with opposite signs ($\lambda_1 > 0 > \lambda_2$). The origin is therefore a \textbf{hyperbolic saddle point}; by the \textbf{Hartman--Grobman theorem}, the local phase portrait of the nonlinear system in a neighborhood of $(0, 0)$ is topologically conjugate to that of the linearized saddle, exhibiting stable and unstable separatrices that govern whether the coin crosses the vertex $x = 0$ on Difficulty levels $2$--$4$.
+With undamped natural frequency $\omega_n = \sqrt{1.08\,g} = 3.2533\ \text{rad/s}$, the characteristic eigenvalues are strictly real with opposite signs:
+\begin{equation}
+    \lambda_{1,2} = \frac{1}{2}\left(-\frac{c_v}{M} \pm \sqrt{\left(\frac{c_v}{M}\right)^2 + 8ag}\right)
+    \implies \lambda_1 = +2.0295\ \text{rad/s}, \quad \lambda_2 = -5.2152\ \text{rad/s}.
+\end{equation}
+Because $\operatorname{Re}(\lambda_i) \neq 0$, the origin is a \textbf{hyperbolic saddle point}. By the \textbf{Hartman--Grobman theorem} \cite{khalil2002}, the local phase portrait of the nonlinear system in a neighborhood of $(0, 0)$ is topologically conjugate to that of the linearized saddle, exhibiting stable and unstable manifolds (top-left panel of Figure~\ref{fig:nonlinear_analysis}) whose separatrices govern whether the coin crosses the vertex $x = 0$ on Difficulty levels~$2$--$4$. Note that for the discretized $10$-substep ($T_u = 0.33\ \text{s}$) open-loop map, the unstable pole maps to $z_1 \approx e^{\lambda_1 T_u} \approx 1.912 > 1$ (confirmed numerically via Forward Euler in \texttt{test\_level0\_single\_track.m}).
 
 \subsection{Absence of Open-Loop Limit Cycles (Bendixson--Dulac Criterion)}
-Evaluating the divergence of the planar vector field $f(z_1, z_2)$ in \eqref{eq:state_space} for any constant input $u$:
+Evaluating the divergence of the planar vector field $f(z_1, z_2)$ in \eqref{eq:state_space} for any constant disk angle $u_0$:
 \begin{equation}
-    \nabla \cdot f(z_1, z_2) = \frac{\partial \dot{z}_1}{\partial z_1} + \frac{\partial \dot{z}_2}{\partial z_2} = -\frac{c_v}{M} < 0, \qquad \forall (z_1, z_2) \in \mathbb{R}^2.
+    \nabla \cdot f(z_1, z_2) = \frac{\partial \dot{z}_1}{\partial z_1} + \frac{\partial \dot{z}_2}{\partial z_2} = -\frac{c_v}{M} = -3.1857\ \text{s}^{-1} < 0, \qquad \forall (z_1, z_2) \in \mathbb{R}^2.
 \end{equation}
-Since $\nabla \cdot f$ is strictly negative and does not change sign on the simply connected domain $\mathbb{R}^2$, the \textbf{Bendixson--Dulac theorem} proves that no periodic orbits (limit cycles) can exist in open loop on any single track.
+Since $\nabla \cdot f$ is strictly negative and does not change sign on the simply connected domain $\mathbb{R}^2$, the \textbf{Bendixson--Dulac theorem} \cite{khalil2002} proves that no periodic orbits (limit cycles) can exist in open loop on any single track. Consistently, the open-loop gravitational potential $U(x) = \int_0^x g\sin(\arctan(-1.08\xi))\,d\xi = -\frac{g}{1.08}\bigl(\sqrt{1 + (1.08 x)^2} - 1\bigr)$ attains a strict maximum at $x = 0$ (top-right panel of Figure~\ref{fig:nonlinear_analysis}). Note that the total mechanical energy $E = \frac{1}{2}\dot{x}^2 + U(x)$ decreases strictly along trajectories ($\dot{E} = -\gamma\dot{x}^2 \le 0$), but is sign-indefinite around the saddle; thus it confirms dissipation and saddle instability rather than Lyapunov stability.
 
-\subsection{Input Inversion Domain and Describing Function Motivation}
-Across all seven active tracks ($|x| \le 0.21142\ \text{m}$), the track slope satisfies $|\phi(x)| \le \arctan(1.08 \times 0.21142) = 0.2245\ \text{rad}$ ($12.86^\circ$). Under the shared actuator bound $|u| \le u_{\max} = \pi/4 = 0.7854\ \text{rad}$, the total inclination satisfies $|\phi(x) + u| \le 1.0099\ \text{rad} < \pi/2$, so the control gain $\cos(\phi(x)+u) \ge 0.5320 > 0$ never loses rank and exact input inversion $w = \sin(\phi(x) + u)$ remains globally well-posed on every track, guaranteeing a minimum symmetric authority $|w| \le \sin(u_{\max} - \phi_{\max}) = 0.5320$ ($|\ddot{x}_{\text{grav}}| \ge 5.21\ \text{m/s}^2$).
+\subsection{Input Inversion Domain and Describing Function Analysis}
+Across all seven active tracks ($|x| \le 0.21142\ \text{m}$), the track slope satisfies $|\phi(x)| \le \arctan(1.08 \times 0.21142) = 0.2245\ \text{rad}$ ($12.86^\circ$). Under the shared actuator bound $|u| \le u_{\max} = \pi/4 = 0.7854\ \text{rad}$, the total inclination satisfies $|\phi(x) + u| \le 1.0099\ \text{rad} < \pi/2$, so the control effectiveness $\cos(\phi(x)+u) \ge 0.5320 > 0$ never vanishes. Consequently, exact input inversion $w = \sin(\phi(x) + u)$ remains globally well-posed on every track, guaranteeing a minimum symmetric virtual authority $|w| \le \sin(u_{\max} - \phi_{\max}) = 0.5320$ ($|\ddot{x}_{\text{grav}}| \ge 5.21\ \text{m/s}^2$).
 
-Finally, in closed loop under a $T_u = 0.33\ \text{s}$ ZOH, a discontinuous sliding-mode relay $M_{\text{rob}}\operatorname{sign}(s)$ possesses the describing function $N(A) = \frac{4 M_{\text{rob}}}{\pi A} \to \infty$ as $A \to 0$. Combined with the phase lag introduced by the $3.03\ \text{Hz}$ ZOH, the $-1/N(A)$ locus inevitably intersects the Nyquist curve of the discretized plant, inducing high-amplitude chattering limit cycles. Replacing $\operatorname{sign}(s)$ with a continuous boundary-layer saturation $\operatorname{sat}(s/\Phi)$ (or $\tanh(s/\Phi)$) bounds the effective high-frequency gain and eliminates chattering.
-% Note: Phase-portrait and describing-function figures will be generated and added upon completion of Phase 3 scripts.
+To evaluate closed-loop chattering via the Describing Function method \cite{slotine1991,khalil2002} under the $T_u = 0.33\ \text{s}$ ZOH, we first model the linearized sliding-surface loop seen by the robust switching term $\psi(s)$ assuming continuous-time CLF damping $k_s = 1.6\ \text{s}^{-1}$:
+\begin{equation}
+    G_{\text{loop}}(j\omega) = \frac{1}{j\omega + k_s}\,\frac{1 - e^{-j\omega T_u}}{j\omega T_u}.
+\end{equation}
+As shown in the bottom-left panel of Figure~\ref{fig:nonlinear_analysis}, the ZOH phase lag causes $G_{\text{loop}}(j\omega)$ to cross the negative real axis at $\omega_\pi = 10.42\ \text{rad/s}$ ($f_\pi = 1.66\ \text{Hz}$) with $\operatorname{Re}\bigl(G_{\text{loop}}(j\omega_\pi)\bigr) = -0.0546$ (critical instability gain $N_{\text{crit}} = 1/|\operatorname{Re}(G_{\text{loop}}(j\omega_\pi))| = 18.31\ \text{s}^{-1}$):
+\begin{itemize}
+    \item \textbf{Ideal discontinuous SMC ($\Phi = 0$, $K_{\text{rob}}\operatorname{sign}(s)$):} its describing function $N(A) = \frac{4 K_{\text{rob}}}{\pi A} \to \infty$ as $A \to 0$ maps $-1/N(A) = (-\infty, 0)$, which inevitably intersects $G_{\text{loop}}(j\omega)$ and induces a chattering limit cycle.
+    \item \textbf{Continuous Quasi-SMC ($\operatorname{sat}(s/\Phi)$, $K_{\text{rob}} = 0.55\ \text{m/s}^2$, $\Phi = 0.25\ \text{m/s}$):} the describing function is bounded above by $N_{\max} = K_{\text{rob}}/\Phi = 2.20\ \text{s}^{-1}$, restricting the critical locus to $-1/N(A) \le -\Phi/K_{\text{rob}} = -0.4545 < -0.0546$ (bottom-right panel of Figure~\ref{fig:nonlinear_analysis}, where the blue threshold $N_{\text{crit}} = 18.31\ \text{s}^{-1}$ is clearly visible). This yields an \textbf{$8.32\times$ gain margin} against ZOH-induced limit cycles while preserving robustness outside the boundary layer.
+\end{itemize}
+
+\paragraph{Conservative full-ZOH check.}
+In the actual discrete implementation, \textit{both} the linear damping term $-k_s s$ and the switching term $-K_{\text{rob}}\operatorname{sat}(s/\Phi)$ pass through the same $0.33\ \text{s}$ ZOH. Treating both together inside the feedback of $G_{\text{ol}}(j\omega) = \frac{1}{j\omega}\frac{1 - e^{-j\omega T_u}}{j\omega T_u}$ places the negative-real-axis crossing at the Nyquist frequency $f_\pi = \frac{1}{2T_u} = 1.515\ \text{Hz}$ ($\omega_\pi T_u = \pi$), giving the conservative critical total gain $N_{\text{crit,tot}} = \frac{\pi^2}{2T_u} = 14.95\ \text{s}^{-1}$. Because the total effective gain inside the boundary layer is $k_s + K_{\text{rob}}/\Phi = 1.60 + 2.20 = 3.80\ \text{s}^{-1} \ll 14.95\ \text{s}^{-1}$, the system retains a conservative \textbf{$3.9\times$ margin} even under the full-ZOH assumption.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/nonlinear_analysis.png}
+    \caption{Nonlinear dynamical analysis (adapted from \texttt{controllers/pietro\_fcl/run\_nonlinear\_analysis.m}): (top-left) open-loop phase portrait with Hartman--Grobman saddle eigenvectors ($\lambda_1 = +2.03$, $\lambda_2 = -5.22\ \text{rad/s}$); (top-right) potential energy maximum at $x=0$ and Bendixson--Dulac divergence $\nabla\cdot f = -3.1857\ \text{s}^{-1} < 0$; (bottom-left) Nyquist locus of $G_s(j\omega)\cdot\mathrm{ZOH}(j\omega)$ vs.\ $-1/N(A)$; (bottom-right) describing function $N(A)$ showing chattering suppression with $\Phi = 0.25\ \text{m/s}$ well below the visible instability threshold $N_{\text{crit}} = 18.31\ \text{s}^{-1}$.}
+    \label{fig:nonlinear_analysis}
+\end{figure}

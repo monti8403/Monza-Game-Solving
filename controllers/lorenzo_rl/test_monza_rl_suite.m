@@ -255,7 +255,7 @@ function r = rollout_policy(params, weights, cfg, seed)
 
         if ~isempty(info.substeps_trace) && ~isempty(info.substeps_trace.t)
             tr = info.substeps_trace;
-            for j = 1:numel(tr.t)
+            for j = 2:numel(tr.t)
                 pr = tr.pose_ref(j, :);
                 if params.noise_std > 0
                     pr = pr + params.noise_std * randn(1, 2);

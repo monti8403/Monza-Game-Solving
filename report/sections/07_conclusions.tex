@@ -1,11 +1,57 @@
 % =========================================================================
-\section{Conclusions}
+\section{Conclusions and Critical Assessment}
 % =========================================================================
-The analytical modeling, experimental identification, and software validation milestones achieved thus far establish a rigorous foundation for nonlinear controller synthesis on the Monza benchmark:
+This study completed all four methodological phases of the Monza nonlinear control project on a rigorously verified simulation and anti-cheating benchmark:
 \begin{itemize}
-    \item The hybrid equations of motion have been derived from first principles via Euler--Lagrange mechanics and contrasted quantitatively against the simplified official Simulink plant, showing maximum horizontal trajectory discrepancies of $0.0727\ \text{m}$ ($\kappa = 1.0$) and $0.0358\ \text{m}$ ($\kappa = 1.5$).
-    \item Open-loop identification on \texttt{TFM\_SIMULACI\_N1.slx} recovered all internal dynamics to machine accuracy ($c_v/M = 3.185714\ \text{s}^{-1}$, $\text{RMSE} = 8.16\times 10^{-16}\ \text{m/s}^2$, $V_0 = 0.05000\ \text{m/s}$, ZOH $T_u = 0.330\ \text{s}$, and Coulomb stiction thresholds $[0.0095,\ 0.0225]\ \text{rad}$) while exposing four objective implementation defects in the official simulator.
-    \item The shared fast simulator (\texttt{shared/monza\_env\_step.m}) matches \texttt{TFM\_SIMULACI\_N1.slx} within $3.469\times 10^{-18}\ \text{m}$ at a $\approx 23\,022\times$ speedup ($13\,679\ \text{ctrl-steps/s}$), and the anti-cheating state estimator (\texttt{shared/monza\_state\_estimator.m}) maintains $96.6\%$ track-identification accuracy even under $\sigma = 2\ \text{mm}$ observation noise.
+    \item \textbf{Analytical Modeling (Phase 1):} the hybrid Euler--Lagrange equations of motion were derived from first principles and contrasted against \texttt{TFM\_SIMULACI\_N1.slx}, documenting CAD-to-code geometry differences, the quasi-static ZOH assumption, horizontal discrepancies up to $0.0727\ \text{m}$ ($\kappa=1.0$) and $0.0358\ \text{m}$ ($\kappa=1.5$), and four objective implementation defects in \texttt{official\_sim/}.
+    \item \textbf{Identification and Shared Infrastructure (Phase 2):} open-loop identification recovered $c_v/M = 3.185714\ \text{s}^{-1}$ ($\text{RMSE} = 8.16\times 10^{-16}\ \text{m/s}^2$), $V_0 = 0.05000\ \text{m/s}$, $T_u = 0.330\ \text{s}$ ZOH, and Coulomb stiction thresholds $[0.0095, 0.0225]\ \text{rad}$. Both \texttt{shared/monza\_env\_step.m} and the approved patched Simulink plant \texttt{shared/sim\_fixed/TFM\_SIMULACI\_N1\_fixed.slx} were validated $1{:}1$ to floating-point precision ($\le 3.47\times 10^{-18}\ \text{m}$ forensic; $\le 5.55\times 10^{-17}\ \text{m}$ full $1\to 7$) at a $\approx 23\,022\times$ speedup.
+    \item \textbf{Nonlinear Control Synthesis (Phases 3--4):} both the analytical FSM + CLF + Quasi-SMC controller and the curriculum-trained SAC policy achieved \textbf{4/4 GOAL} completion across Difficulty levels $1$--$4$ both on \texttt{monza\_env\_step.m} and in closed-loop Simulink (\texttt{TFM\_SIMULACI\_N1\_fixed.slx} with causal $0.033\ \text{s}$ \texttt{Unit Delay}).
 \end{itemize}
 
-Final comparative conclusions contrasting the analytical CLF/Quasi-SMC controller against the Reinforcement Learning policy---including the formal safety-critical assessment required by the course checklist---will be finalized upon completion of the Phase~4 benchmark suite.
+\subsection{Critical Assessment Checklist (Model-Based vs.\ Model-Agnostic Control)}
+Following the critical evaluation criteria from the course \cite{dominguez2017} (\textit{Model-Agnostic / Intelligent Control}, slide~13, and \texttt{INTERFACES.md}), Table~\ref{tab:critical_checklist} contrasts the analytical controller (\textbf{CLF + Quasi-SMC}) and the data-driven policy (\textbf{RL SAC}) across the six core engineering dimensions.
+
+\begin{table}[H]
+    \centering
+    \caption{Critical comparison between Analytical Control (CLF + Quasi-SMC) and Intelligent Control (RL SAC) against the six course safety-critical criteria.}
+    \label{tab:critical_checklist}
+    \begin{tabular}{@{}p{3.0cm}p{5.8cm}p{5.8cm}@{}}
+        \toprule
+        \textbf{Criterion} & \textbf{CLF + Quasi-SMC (Model-Based)} & \textbf{RL SAC (Model-Agnostic)} \\
+        \midrule
+        \textbf{1. Disturbance Rejection} &
+        Explicit matched-disturbance rejection via $a_{\text{rob}} = -K_{\text{rob}}\operatorname{sat}(s/\Phi)$ ($K_{\text{rob}} = 0.55\ \text{m/s}^2$) and active FSM safety states (\texttt{WALL\_PROTECT}, Reference Governor). &
+        Implicit compensation learned through reward optimization; effective in nominal and mild DR regimes, but lacks explicit disturbance bounds or emergency override logic. \\
+        \midrule
+        \textbf{2. Noise Immunity} &
+        \textbf{97.5\% (39/40)} at $\sigma = 2\ \text{mm}$ (vs.\ $70.0\%$ for pure CLF): hysteresis/debounce in \texttt{monza\_state\_estimator.m} and bounded slope $K_{\text{rob}}/\Phi$ prevent high-frequency gain blow-up. &
+        \textbf{97.5\% (39/40)} at $\sigma = 2\ \text{mm}$: smooth MLP policy + estimator filtering + $1\ \text{mm}$ training DR yield strong empirical noise tolerance. \\
+        \midrule
+        \textbf{3. Parametric \& Structural OOD} &
+        \textbf{25/36 full-pass (71.9\% mean)}: excels at higher damping $c_v+30\%$ ($4/4$) and unmodeled Euler--Lagrange physics ($4/8$); weaker under $c_v-30\%$ ($1/4$) due to fixed reception angles. &
+        \textbf{23/36 full-pass (66.4\% mean)}: excels under lower damping $c_v-30\%$ ($3/4$) and delay $33\ \text{ms}$ ($4/4$) thanks to aggressive braking, but drops to $2/8$ on \texttt{physics\_exact}. \\
+        \midrule
+        \textbf{4. Absence of Limit Cycles} &
+        Analytically supported: open-loop via Bendixson--Dulac ($\nabla\cdot f = -3.1857\ \text{s}^{-1} < 0$); closed-loop under $0.33\ \text{s}$ ZOH via Describing Function ($8.32\times$ margin for $\Phi = 0.25$; conservative full-ZOH margin $3.9\times$). Integral action deliberately omitted to avoid Coulomb \textit{stick-slip} cycling. &
+        Empirically discouraged via $u_{k-1}$ smoothness penalty ($w_{du}=0.15$) and observed oscillation-free settling, but without analytical limit-cycle exclusion outside training support. \\
+        \midrule
+        \textbf{5. Stability Guarantees} &
+        Constructive Lyapunov proof ($V = \frac{1}{2}s^2$, ultimate boundedness in $|s|\le\Phi$) and discrete ZOH pole check ($\max|z| \le 0.595 < 1$ across $c_v\pm 30\%$) \textbf{per continuous track}. Across hybrid free-fall and FSM switches, safety relies on calibrated scheduling (no global hybrid Lyapunov proof). &
+        Statistical convergence of expected discounted return only; neural network closed-loop stability has no formal Lyapunov certificate on either continuous tracks or hybrid jumps. \\
+        \midrule
+        \textbf{6. Safety-Critical Suitability} &
+        \textbf{High:} interpretable states, formal single-track margins, lower peak tilt ($\le 22.2^\circ$), and $2\times$ lower $\text{TV}_{\text{rate}}$ ($\le 0.46\ \text{rad/s}$), staying closer to the quasi-static contact assumption ($N > 0$). &
+        \textbf{Low/Moderate alone:} opaque $128\times128$ black-box policy; large step jumps (up to $41.3^\circ$, $\text{TV}_{\text{rate}} = 1.09\ \text{rad/s}$) risk violating quasi-static contact ($N < 0$) on a real disk. Requires a safety filter for deployment. \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{Final Synthesis, Self-Critique, and Future Work}
+The comparative study demonstrates that the two nonlinear control paradigms are strongly complementary, including in \textbf{engineering effort}:
+\begin{itemize}
+    \item \textbf{When to prefer RL (SAC):} when time-optimality (\textit{Velocidad}) and automated synthesis without manual per-track gain scheduling are prioritized. RL SAC completed every difficulty level $25\%$--$41\%$ faster ($4.19\text{--}6.96\ \text{s}$ in Simulink) and generalized better under reduced viscous damping ($c_v - 30\%$), at the cost of $1908$ training episodes ($\approx 2.56\ \text{h}$ CPU), careful reward shaping to escape the v1 stalling minimum, high actuation effort, and black-box opacity.
+    \item \textbf{When to prefer Analytical Model-Based Control (CLF + Quasi-SMC):} in safety-critical, actuator-constrained, or uncertain structural regimes where formal single-track stability proofs, low actuator wear ($\mathrm{RMS}(u) \le 9.9^\circ$), adherence to quasi-static unilateral contact, and superior physical-model transfer (\texttt{physics\_exact} $4/8$ vs.\ $2/8$) are mandatory---at the cost of explicit system identification and manual $4\times 6$ FSM scheduling tables ($v_{\text{cruise}}, v_{\text{exit}}, u_{\text{catch}}$). The ablation against pure CLF ($K_{\text{rob}} = 0$: $15/36$ full-pass, fails D1 nominal and D4 Simulink) confirms that adding the continuous boundary-layer Quasi-SMC term is decisive.
+\end{itemize}
+
+\paragraph{Self-Critique and Future Improvements.}
+Three concrete limitations emerged from our forensic review: (a) both controllers degrade to $1/4$ when actuation delay reaches $66\ \text{ms}$ ($20\%$ of $T_u$, $\approx 2/3$ of a free-fall transition) or when unmodeled rolling inertia ($\kappa = 1.5$) shifts impact timing across narrow $1.94\ \text{cm}$ apertures; (b) on D2, CLF + Quasi-SMC stopped only $0.86\ \text{mm}$ inside the Track~7 right boundary due to the permissive termination rule ($n_{p7} \ge 10$ and $|\dot{x}| < 0.05\ \text{m/s}$), motivating a stricter central settling band (e.g., $|x - x_{\text{center},7}| < 0.02\ \text{m}$ for $0.5\ \text{s}$); and (c) the plant omits non-inertial disk-rate terms ($\dot{u}, \ddot{u}$) and unilateral contact checks ($N > 0$). Natural extensions are: (i) augmenting CLF + Quasi-SMC with a \textbf{disturbance observer} or adaptive reception angle $u_{\text{catch}}$ (avoiding naive integral action that would trigger Coulomb \textit{stick-slip} limit cycles) to recover $4/4$ under $c_v - 30\%$; (ii) fine-tuning SAC on domain-randomized \texttt{physics\_exact} ($\kappa \in [1.0, 1.5]$) with explicit actuator rate limits; and (iii) wrapping the fast RL actor inside a \textbf{CLF/CBF safety shield} to combine time-optimal descent with formal Lyapunov and contact-safety guarantees.

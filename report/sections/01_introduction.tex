@@ -1,14 +1,35 @@
 % =========================================================================
 \section{Introduction and System Description}
 % =========================================================================
-This work addresses the dynamical modeling, experimental system identification, and nonlinear control design required to complete the mechanical \textit{Monza} game across all four difficulty levels. The plant consists of a vertical circular disk that rotates about its central axis by a commanded angle $u(t)$ (in radians) and contains a sequence of seven active parabolic tracks along which a coin descends under gravity from the upper release point (\textit{Start}) to the lower target window (\textit{Goal}).
+This work addresses the dynamical modeling, experimental system identification, and nonlinear control design required to complete the mechanical \textit{Monza} game across all four difficulty levels \cite{ortega2014,dominguez2017}. The plant consists of a vertical circular disk that rotates about its central axis by a commanded angle $u(t)$ (in radians) and contains a sequence of seven active parabolic tracks along which a coin descends under gravity from the upper release point (\textit{Start}) to the lower target window (\textit{Goal}).
 
 The project is organized into four methodological phases:
 \begin{enumerate}
     \item \textbf{Phase 1 -- Analytical Modeling:} derivation of the hybrid equations of motion (constrained rolling/sliding on parabolic tracks, ballistic free fall, and inelastic reception) and critical audit of the official simulator equations.
-    \item \textbf{Phase 2 -- Experimental Identification and Fast Simulator:} open-loop identification of the official Simulink plant (\texttt{TFM\_SIMULACI\_N1.slx}), construction of a validated high-speed MATLAB simulator (\texttt{shared/monza\_env\_step.m}), and development of an anti-cheating state estimator (\texttt{shared/monza\_state\_estimator.m}) relying exclusively on official plant outputs.
-    \item \textbf{Phase 3 -- Nonlinear Analysis and Control Design:} nonlinear dynamical characterization (phase plane, local stability, limit-cycle analysis, and describing function) followed by the independent synthesis of two nonlinear controllers: an analytical model-based controller combining Control Lyapunov Functions (CLF / Artstein's theorem), discrete Quasi-Sliding Mode Control (Quasi-SMC), and a Finite State Machine (FSM) supervisor (Pietro); and a continuous-action Reinforcement Learning (RL) agent trained via SAC/TD3 with curriculum learning and domain randomization (Lorenzo).
-    \item \textbf{Phase 4 -- Validation, Benchmarking, and Critical Assessment:} unified comparative evaluation across difficulty levels $1$--$4$ under nominal and out-of-distribution (OOD) perturbations, sim-to-sim transfer analysis, and critical evaluation against safety-critical control criteria.
+    \item \textbf{Phase 2 -- Experimental Identification and Fast Simulator:} open-loop identification of the official Simulink plant (\texttt{TFM\_SIMULACI\_N1.slx}), construction of a validated high-speed MATLAB simulator (\texttt{shared/monza\_env\_step.m}) and patched Simulink plant (\texttt{shared/sim\_fixed/}), and development of an anti-cheating state estimator (\texttt{shared/monza\_state\_estimator.m}) relying exclusively on official plant outputs.
+    \item \textbf{Phase 3 -- Nonlinear Analysis and Control Design:} nonlinear dynamical characterization (phase plane, local stability, limit-cycle analysis, and describing function) followed by the independent synthesis of two nonlinear controllers: an analytical model-based controller combining Control Lyapunov Functions (CLF, denoted FCL in the Spanish course notation), discrete Quasi-Sliding Mode Control (Quasi-SMC), and a Finite State Machine (FSM) supervisor (Pietro); and a continuous-action Reinforcement Learning (RL) agent trained via Soft Actor-Critic (SAC) with curriculum learning and domain randomization (Lorenzo).
+    \item \textbf{Phase 4 -- Validation, Benchmarking, and Critical Assessment:} unified comparative evaluation across difficulty levels $1$--$4$ under nominal and out-of-distribution (OOD) perturbations, before/after Simulink closed-loop transfer analysis, and critical assessment against safety-critical control criteria \cite{dominguez2017}.
 \end{enumerate}
 
 To guarantee a strictly fair comparison between both control paradigms, all controllers adhere to an anti-cheating interface: only the official plant outputs---Inertial Pose $[x_o, y_o]$, Reference Pose $[x, y]$, Reference Velocity $[\dot{x}, \dot{y}]$, and the discrete difficulty level $\texttt{DIFICULTAD} \in \{1,2,3,4\}$---are accessible in feedback, whereas internal Simulink \texttt{DataStore} states (\texttt{piso}, \texttt{cont}, \texttt{x\_choque}) are never read.
+
+\subsection{Repository Organization}
+Table~\ref{tab:repo_structure} summarizes the layout of the collaborative Git repository and the role of each folder.
+
+\begin{table}[H]
+    \centering
+    \caption{Repository structure and module ownership.}
+    \label{tab:repo_structure}
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        \textbf{Path} & \textbf{Contents / Purpose} & \textbf{Access Policy} \\
+        \midrule
+        \texttt{official\_sim/} & Original Simulink plant (\texttt{TFM\_SIMULACI\_N1.slx}), \texttt{solver.m}, \texttt{.mat} data & Read-only \\
+        \texttt{shared/} & Phase~2 ID, fast simulator, anti-cheating estimator, joint benchmark & Shared contract \\
+        \texttt{shared/sim\_fixed/} & Patched R2025b Simulink plant (\texttt{TFM\_SIMULACI\_N1\_fixed.slx}) & Shared (approved) \\
+        \texttt{controllers/pietro\_fcl/} & Model-based CLF + Quasi-SMC + FSM, NL analysis, Simulink model & Pietro \\
+        \texttt{controllers/lorenzo\_rl/} & SAC RL env, training scripts, frozen weights, Simulink models & Lorenzo \\
+        \texttt{report/} & Modular LaTeX report, figure-generation script, final English figures & Shared (final) \\
+        \bottomrule
+    \end{tabular}
+\end{table}

@@ -32,12 +32,17 @@
     \large Comparative Study between Analytical Model-Based Control (CLF / Discrete Quasi-SMC) and Reinforcement Learning \\
     \rule{\linewidth}{0.5mm}
 }
-\author{Pietro \quad \& \quad Lorenzo}
+\author{Pietro Gaidano \quad \& \quad Lorenzo Montineri}
 \date{\today}
 
 \begin{document}
 
 \maketitle
+
+\begin{abstract}
+This report presents the analytical modeling, experimental system identification, nonlinear dynamical analysis, and comparative control design for the hybrid mechanical \textit{Monza} platform across all four difficulty levels under the constraint of a $3.03\ \text{Hz}$ Zero-Order Hold (ZOH) input ($T_u = 0.33\ \text{s}$). Full Euler--Lagrange equations are derived and audited against the official Simulink plant (\texttt{TFM\_SIMULACI\_N1.slx}), uncovering four implementation defects and enabling a verified patched copy (\texttt{shared/sim\_fixed/}) while preserving the original simulator read-only. Using an anti-cheating state estimator relying solely on official outputs, two nonlinear control paradigms are synthesized and benchmarked head-to-head: a hierarchical model-based controller combining Control Lyapunov Functions (CLF), discrete Quasi-Sliding Mode Control (Quasi-SMC), and a Finite State Machine (FSM), and a continuous-action Soft Actor-Critic (SAC) Reinforcement Learning (RL) policy. Both achieve $4/4$ \texttt{GOAL} completion in simulation and closed-loop Simulink, exhibiting a clear trade-off between completion speed (RL SAC $25\%$--$41\%$ faster) and actuation smoothness, formal local stability, and structural robustness (CLF + Quasi-SMC $25/36$ full-pass OOD cells vs.\ $23/36$ for RL SAC and $15/36$ for pure CLF).
+\end{abstract}
+
 \tableofcontents
 \newpage
 
@@ -49,5 +54,48 @@
 \input{sections/05_phase3_control_design}
 \input{sections/06_phase4_results}
 \input{sections/07_conclusions}
+
+% --- Bibliography ---
+\begin{thebibliography}{9}
+
+\bibitem{ortega2014}
+C.~A. Ortega H.,
+\textit{Dise\~no, implementaci\'on y simulaci\'on de una plataforma de bajo costo altamente no lineal para prueba y ensayo de controladores},
+Master's Thesis (TFM), Advisor: S.~Dom\'inguez C., Universidad Polit\'ecnica de Madrid (ETSII--UPM), September 2014.
+
+\bibitem{dominguez2017}
+S.~Dom\'inguez C.,
+\textit{Sistemas No Lineales -- Trabajo de Asignatura (Plataforma Monza) y Control No Basado en Modelo / Control Inteligente},
+Course lecture slides, M\'aster Universitario en Autom\'atica y Rob\'otica, Universidad Polit\'ecnica de Madrid, 2017.
+
+\bibitem{khalil2002}
+H.~K. Khalil,
+\textit{Nonlinear Systems}, 3rd ed., Prentice Hall, Upper Saddle River, NJ, 2002.
+
+\bibitem{slotine1991}
+J.-J.~E. Slotine and W.~Li,
+\textit{Applied Nonlinear Control}, Prentice Hall, Englewood Cliffs, NJ, 1991.
+
+\bibitem{artstein1983}
+Z.~Artstein,
+``Stabilization with relaxed controls,''
+\textit{Nonlinear Analysis: Theory, Methods \& Applications}, vol.~7, no.~11, pp.~1163--1173, 1983.
+
+\bibitem{haarnoja2018}
+T.~Haarnoja, A.~Zhou, P.~Abbeel, and S.~Levine,
+``Soft Actor-Critic: Off-policy maximum entropy deep reinforcement learning with a stochastic actor,''
+in \textit{Proc.\ 35th Int.\ Conf.\ Machine Learning (ICML)}, PMLR vol.~80, pp.~1861--1870, 2018.
+
+\bibitem{fujimoto2018}
+S.~Fujimoto, H.~van Hoof, and D.~Meger,
+``Addressing function approximation error in actor-critic methods,''
+in \textit{Proc.\ 35th Int.\ Conf.\ Machine Learning (ICML)}, PMLR vol.~80, pp.~1587--1596, 2018.
+
+\bibitem{ng1999}
+A.~Y. Ng, D.~Harada, and S.~Russell,
+``Policy invariance under reward transformations: Theory and application to reward shaping,''
+in \textit{Proc.\ 16th Int.\ Conf.\ Machine Learning (ICML)}, pp.~278--287, 1999.
+
+\end{thebibliography}
 
 \end{document}
