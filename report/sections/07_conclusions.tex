@@ -9,11 +9,13 @@ This study completed all four methodological phases of the Monza nonlinear contr
 \end{itemize}
 
 \subsection{Critical Assessment Checklist (Model-Based vs.\ Model-Agnostic Control)}
-Following the critical evaluation criteria from the course \cite{dominguez2017} (\textit{Model-Agnostic / Intelligent Control}, slide~13, and \texttt{INTERFACES.md}), Table~\ref{tab:critical_checklist} contrasts the analytical controller (\textbf{CLF + Quasi-SMC}) and the data-driven policy (\textbf{RL SAC}) across the six core engineering dimensions.
+A central takeaway of the course's \textit{Model-Agnostic / Intelligent Control} lecture \cite{dominguez2017} (slide~12) is that even when a controller does not require an explicit analytical model in its feedback law, \textit{ignoring the physical model is inadvisable because simulation and validation remain essential}. Our project directly confirms this principle: without Phase~1--2 identification and the validated fast simulator, the RL policy could neither complete $1908$ training episodes nor adapt to Simulink's $33\ \text{ms}$ causal delay; and without the full Euler--Lagrange model (\texttt{physics\_exact}, $\kappa = 1.5$), RL's structural drop ($2/8$) and potential contact-loss risks on large step tilts would have gone undetected.
+
+Extending the full set of critical questions from slide~13 \cite{dominguez2017} (originally framed around expert-based fuzzy rules) to our head-to-head comparison, Table~\ref{tab:critical_checklist} contrasts \textbf{CLF + Quasi-SMC} and \textbf{RL SAC} across all eight engineering dimensions.
 
 \begin{table}[H]
     \centering
-    \caption{Critical comparison between Analytical Control (CLF + Quasi-SMC) and Intelligent Control (RL SAC) against the six course safety-critical criteria.}
+    \caption{Critical comparison between Analytical Control (CLF + Quasi-SMC) and Intelligent Control (RL SAC) against all eight criteria derived from the course Model-Agnostic Control checklist \cite{dominguez2017} (slides~12--13).}
     \label{tab:critical_checklist}
     \begin{tabular}{@{}p{3.0cm}p{5.8cm}p{5.8cm}@{}}
         \toprule
@@ -42,6 +44,14 @@ Following the critical evaluation criteria from the course \cite{dominguez2017} 
         \textbf{6. Safety-Critical Suitability} &
         \textbf{High:} interpretable states, formal single-track margins, lower peak tilt ($\le 22.2^\circ$), and $2\times$ lower $\text{TV}_{\text{rate}}$ ($\le 0.46\ \text{rad/s}$), staying closer to the quasi-static contact assumption ($N > 0$). &
         \textbf{Low/Moderate alone:} opaque $128\times128$ black-box policy; large step jumps (up to $41.3^\circ$, $\text{TV}_{\text{rate}} = 1.09\ \text{rad/s}$) risk violating quasi-static contact ($N < 0$) on a real disk. Requires a safety filter for deployment. \\
+        \midrule
+        \textbf{7. Performance Objectives} &
+        Explicitly decoupled objectives (cruise/exit speed tracking and Track~7 centering), prioritizing smoothness and low effort ($\mathrm{RMS}(u) \le 9.9^\circ$) at conservative completion times ($6.47\text{--}11.05\ \text{s}$ in Simulink). &
+        Jointly optimizes speed and smoothness via reward shaping ($r_{\text{time}} = -0.30$ vs.\ $w_u, w_{du}$), decisively winning on \textit{Velocidad} ($4.19\text{--}6.96\ \text{s}$, \textbf{25\%--41\% faster}) at $\approx 2\times$ actuation effort. \\
+        \midrule
+        \textbf{8. Optimality / Best Expert} &
+        High-level FSM ($4\times 6$ tables $v_{\text{cruise}}, v_{\text{exit}}, u_{\text{catch}}$) encodes hand-tuned expert knowledge: interpretable but demonstrably sub-optimal in speed and $c_v - 30\%$ braking compared with RL. &
+        Outperforms the hand-tuned FSM on speed without per-track rules, yet lacks global-optimality guarantees: derived from a single curriculum run ($1908$ ep) on manually chosen Pareto reward weights (sensitive to local minima, as in Pilot~v1). \\
         \bottomrule
     \end{tabular}
 \end{table}
